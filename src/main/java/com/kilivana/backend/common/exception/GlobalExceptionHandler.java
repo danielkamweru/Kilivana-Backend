@@ -127,10 +127,18 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(IOException.class)
     public ResponseEntity<ApiResponse<Void>> handleIOException(IOException ex) {
+        // Broken pipe / client disconnect: the client closed the connection before the
+        // response was fully written. There is nothing to send back, and logging a full
+        // stack trace for every mobile client that navigates away would be noise.
+        String msg = ex.getMessage();
+        if (msg != null && msg.toLowerCase().contains("broken pipe")) {
+            log.debug("Client disconnected before response was fully written");
+            return null;
+        }
         log.error("IO exception during file operation", ex);
         ApiResponse.ErrorDetail error = ApiResponse.ErrorDetail.builder()
                 .code("FILE_OPERATION_ERROR")
-                .details("File operation failed: " + ex.getMessage())
+                .details("File operation failed: " + msg)
                 .build();
 
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)

@@ -552,17 +552,15 @@ public class SellerWalletService {
                 sellerFulfilmentId, WalletTransactionType.SALE_CREDIT, WalletTransactionStatus.COMPLETED).size() > 0;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public FinanceDtos.SellerWalletResponse getWalletBySellerId(Long sellerId) {
-        SellerWallet wallet = walletRepository.findBySellerId(sellerId)
-                .orElseThrow(() -> new ResourceNotFoundException("SellerWallet for seller", sellerId));
+        SellerWallet wallet = getOrCreateWallet(sellerId);
         return FinanceDtos.SellerWalletResponse.fromEntity(wallet);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public FinanceDtos.WalletSummaryResponse getWalletSummary(Long sellerId) {
-        SellerWallet wallet = walletRepository.findBySellerId(sellerId)
-                .orElseThrow(() -> new ResourceNotFoundException("SellerWallet for seller", sellerId));
+        SellerWallet wallet = getOrCreateWallet(sellerId);
 
         long txnCount = transactionRepository.countByWalletId(wallet.getId());
 
@@ -580,11 +578,11 @@ public class SellerWalletService {
 
     @Transactional(readOnly = true)
     public List<FinanceDtos.WalletTransactionResponse> getTransactions(Long sellerId) {
-        SellerWallet wallet = walletRepository.findBySellerId(sellerId)
-                .orElseThrow(() -> new ResourceNotFoundException("SellerWallet for seller", sellerId));
-        return transactionRepository.findByWalletId(wallet.getId()).stream()
-                .map(FinanceDtos.WalletTransactionResponse::fromEntity)
-                .toList();
+        return walletRepository.findBySellerId(sellerId)
+                .map(w -> transactionRepository.findByWalletId(w.getId()).stream()
+                        .map(FinanceDtos.WalletTransactionResponse::fromEntity)
+                        .toList())
+                .orElse(List.of());
     }
 
     @Transactional(readOnly = true)
