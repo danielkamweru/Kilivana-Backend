@@ -3,7 +3,6 @@ package com.kilivana.backend.finance.service;
 import com.kilivana.backend.admin.entity.User;
 import com.kilivana.backend.admin.repository.UserRepository;
 import com.kilivana.backend.admin.service.PlatformSettingService;
-import com.kilivana.backend.common.enums.UserRole;
 import com.kilivana.backend.common.exception.BadRequestException;
 import com.kilivana.backend.common.exception.ResourceNotFoundException;
 import com.kilivana.backend.ecommerce.entity.Order;
@@ -555,17 +554,7 @@ public class SettlementService {
     }
 
     private Long getTransportProviderIdForShipment(Shipment shipment) {
-        // If driver has a transport provider profile, use that
-        if (shipment.getDriverId() != null) {
-            User driver = userRepository.findById(shipment.getDriverId()).orElse(null);
-            if (driver != null && driver.getRole() == UserRole.DRIVER) {
-                // Check if driver belongs to a transport provider
-                // For now, return the driver ID as transport provider
-                // In a real system, there would be a TransportProvider entity linking drivers to companies
-                return driver.getId();
-            }
-        }
-        return null;
+        return shipment.getDriverId();
     }
 
     private void createAllocations(Settlement settlement, SettlementCalculation calc) {

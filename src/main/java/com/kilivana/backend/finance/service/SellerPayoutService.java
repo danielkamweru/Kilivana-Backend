@@ -50,11 +50,10 @@ public class SellerPayoutService {
         User seller = userRepository.findById(sellerId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", sellerId));
 
-        // Support farmers, suppliers, and transport providers
-        if (seller.getRole() != UserRole.FARMER 
-                && seller.getRole() != UserRole.SUPPLIER
-                && seller.getRole() != UserRole.TRANSPORT_PROVIDER) {
-            throw new BadRequestException("Only farmers, suppliers, and transport providers can request withdrawals");
+        // Support farmers and suppliers
+        if (seller.getRole() != UserRole.FARMER
+                && seller.getRole() != UserRole.SUPPLIER) {
+            throw new BadRequestException("Only farmers and suppliers can request withdrawals");
         }
 
         // Validate amount

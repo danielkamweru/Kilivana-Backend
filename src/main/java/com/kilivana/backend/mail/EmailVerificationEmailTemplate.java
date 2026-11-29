@@ -8,7 +8,7 @@ public class EmailVerificationEmailTemplate {
     public String roleLabel(UserRole role) {
         return switch(role) {
             case FARMER -> "Farmer"; case SUPPLIER -> "Supplier"; case INSPECTOR -> "Inspector";
-            case BUYER -> "Customer"; case DRIVER -> "Driver"; case TRANSPORT_PROVIDER -> "Transport provider";
+            case BUYER -> "Customer"; case DRIVER -> "Driver";
             case ADMIN -> "Administrator";
         };
     }
