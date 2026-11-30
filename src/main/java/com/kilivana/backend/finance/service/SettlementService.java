@@ -440,9 +440,7 @@ public class SettlementService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         // Calculate platform fee
-        BigDecimal platformFeeValue = settings.getPlatformFeeValue() != null
-                ? settings.getPlatformFeeValue()
-                : settings.getTransactionFee();
+        BigDecimal platformFeeValue = settings.getPlatformFeeValue();
         String platformFeeType = settings.getPlatformFeeType() != null
                 ? settings.getPlatformFeeType()
                 : "PERCENTAGE";

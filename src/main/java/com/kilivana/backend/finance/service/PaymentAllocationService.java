@@ -82,8 +82,9 @@ public class PaymentAllocationService {
         }
 
         // Get platform commission rate
-        BigDecimal commissionRate = platformSettingService.getSettings().getTransactionFee()
-                .divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP); // Convert percentage to decimal
+        var settings = platformSettingService.getSettings();
+        BigDecimal feeValue = settings.getPlatformFeeValue();
+        String feeType = settings.getPlatformFeeType() != null ? settings.getPlatformFeeType() : "PERCENTAGE";
 
         // Get order items grouped by seller
         List<OrderItem> items = orderItemRepository.findByOrderId(order.getId());
@@ -125,8 +126,14 @@ public class PaymentAllocationService {
             BigDecimal sellerGrossTotal = sellerSubtotal.add(sellerDeliveryShare);
 
             // Calculate commission on product subtotal only (not delivery)
-            BigDecimal commissionAmount = sellerSubtotal.multiply(commissionRate)
-                    .setScale(2, RoundingMode.HALF_UP);
+            BigDecimal commissionAmount;
+            if ("FIXED".equals(feeType)) {
+                commissionAmount = feeValue.setScale(2, RoundingMode.HALF_UP);
+            } else {
+                commissionAmount = sellerSubtotal
+                        .multiply(feeValue.divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP))
+                        .setScale(2, RoundingMode.HALF_UP);
+            }
 
             // Net earnings = product subtotal - commission + delivery share
             BigDecimal netEarnings = sellerSubtotal.subtract(commissionAmount).add(sellerDeliveryShare)

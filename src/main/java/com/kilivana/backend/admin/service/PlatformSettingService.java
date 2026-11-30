@@ -24,10 +24,10 @@ public class PlatformSettingService {
     private final NotificationPreferenceService preferenceService;
     private final AuditLogService auditLogService;
 
-    private static final BigDecimal DEFAULT_TRANSACTION_FEE = new BigDecimal("3.00");
+    private static final BigDecimal DEFAULT_PLATFORM_FEE_VALUE = new BigDecimal("3.00");
     private static final BigDecimal DEFAULT_INSPECTION_FEE = new BigDecimal("50.00");
     private static final int DEFAULT_PAYOUT_DELAY_DAYS = 3;
-    private static final BigDecimal MAX_TRANSACTION_FEE = new BigDecimal("100.00");
+    private static final BigDecimal MAX_PLATFORM_FEE_VALUE = new BigDecimal("100.00");
     private static final int MAX_PAYOUT_DELAY_DAYS = 365;
     private static final BigDecimal MAX_FEE_VALUE = new BigDecimal("100000.00");
 
@@ -37,7 +37,9 @@ public class PlatformSettingService {
         try {
             if (settingRepository.findTopByOrderByIdAsc().isEmpty()) {
                 settingRepository.save(PlatformSetting.builder()
-                        .transactionFee(DEFAULT_TRANSACTION_FEE)
+                        .platformFeeValue(DEFAULT_PLATFORM_FEE_VALUE)
+                        .platformFeeType("PERCENTAGE")
+                        .platformFeeChargedTo("SELLER")
                         .inspectionFee(DEFAULT_INSPECTION_FEE)
                         .payoutDelayDays(DEFAULT_PAYOUT_DELAY_DAYS)
                         .build());
@@ -62,23 +64,18 @@ public class PlatformSettingService {
         PlatformSetting setting = settingRepository.findTopByOrderByIdAsc()
                 .orElseThrow(() -> new BadRequestException("Platform settings not initialized"));
 
-        // Update core settings
-        if (request.getTransactionFee() != null) {
-            setting.setTransactionFee(request.getTransactionFee());
+        // Update platform fee settings
+        if (request.getPlatformFeeValue() != null) {
+            setting.setPlatformFeeValue(request.getPlatformFeeValue());
+        }
+        if (request.getPlatformFeeType() != null) {
+            setting.setPlatformFeeType(request.getPlatformFeeType());
         }
         if (request.getInspectionFee() != null) {
             setting.setInspectionFee(request.getInspectionFee());
         }
         if (request.getPayoutDelayDays() != null) {
             setting.setPayoutDelayDays(request.getPayoutDelayDays());
-        }
-
-        // Update platform fee settings
-        if (request.getPlatformFeeType() != null) {
-            setting.setPlatformFeeType(request.getPlatformFeeType());
-        }
-        if (request.getPlatformFeeValue() != null) {
-            setting.setPlatformFeeValue(request.getPlatformFeeValue());
         }
         if (request.getPlatformFeeChargedTo() != null) {
             setting.setPlatformFeeChargedTo(request.getPlatformFeeChargedTo());
@@ -138,19 +135,19 @@ public class PlatformSettingService {
         }
 
         auditLogService.log(adminId, "UPDATE_PLATFORM_SETTINGS", "PlatformSetting", saved.getId(),
-                String.format("transactionFee=%s, inspectionFee=%s, payoutDelayDays=%d, platformFeeType=%s, platformFeeValue=%s, transportFeeType=%s, transportFeeDefault=%s",
-                        saved.getTransactionFee(), saved.getInspectionFee(), saved.getPayoutDelayDays(),
-                        saved.getPlatformFeeType(), saved.getPlatformFeeValue(),
+                String.format("platformFeeValue=%s, platformFeeType=%s, inspectionFee=%s, payoutDelayDays=%d, transportFeeType=%s, transportFeeDefault=%s",
+                        saved.getPlatformFeeValue(), saved.getPlatformFeeType(),
+                        saved.getInspectionFee(), saved.getPayoutDelayDays(),
                         saved.getTransportFeeType(), saved.getTransportFeeDefault()));
 
         return PlatformSettingResponse.fromEntity(saved, preferenceService.getAllPreferences());
     }
 
     private void validate(PlatformSettingRequest request) {
-        if (request.getTransactionFee() == null
-                || request.getTransactionFee().compareTo(BigDecimal.ZERO) < 0
-                || request.getTransactionFee().compareTo(MAX_TRANSACTION_FEE) > 0) {
-            throw new BadRequestException("transactionFee must be between 0 and " + MAX_TRANSACTION_FEE);
+        if (request.getPlatformFeeValue() == null
+                || request.getPlatformFeeValue().compareTo(BigDecimal.ZERO) < 0
+                || request.getPlatformFeeValue().compareTo(MAX_PLATFORM_FEE_VALUE) > 0) {
+            throw new BadRequestException("platformFeeValue must be between 0 and " + MAX_PLATFORM_FEE_VALUE);
         }
         if (request.getInspectionFee() == null
                 || request.getInspectionFee().compareTo(BigDecimal.ZERO) < 0) {
@@ -162,12 +159,6 @@ public class PlatformSettingService {
             throw new BadRequestException("payoutDelayDays must be between 0 and " + MAX_PAYOUT_DELAY_DAYS);
         }
 
-        // Validate platform fee
-        if (request.getPlatformFeeValue() != null
-                && (request.getPlatformFeeValue().compareTo(BigDecimal.ZERO) < 0
-                || request.getPlatformFeeValue().compareTo(MAX_FEE_VALUE) > 0)) {
-            throw new BadRequestException("platformFeeValue must be between 0 and " + MAX_FEE_VALUE);
-        }
         if (request.getPlatformFeeType() != null
                 && !"PERCENTAGE".equals(request.getPlatformFeeType())
                 && !"FIXED".equals(request.getPlatformFeeType())) {
@@ -233,18 +224,17 @@ public class PlatformSettingService {
         }
     }
 
-    // Helper method for other services to get effective platform fee
     @Transactional(readOnly = true)
     public BigDecimal getEffectivePlatformFeeValue() {
         PlatformSetting setting = settingRepository.findTopByOrderByIdAsc()
                 .orElseThrow(() -> new BadRequestException("Platform settings not initialized"));
-        return setting.getEffectivePlatformFee();
+        return setting.getPlatformFeeValue();
     }
 
     @Transactional(readOnly = true)
     public String getEffectivePlatformFeeType() {
         PlatformSetting setting = settingRepository.findTopByOrderByIdAsc()
                 .orElseThrow(() -> new BadRequestException("Platform settings not initialized"));
-        return setting.getEffectivePlatformFeeType();
+        return setting.getPlatformFeeType();
     }
 }

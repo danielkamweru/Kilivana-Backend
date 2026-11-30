@@ -30,9 +30,6 @@ public class PlatformSetting {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, precision = 5, scale = 2)
-    private BigDecimal transactionFee;
-
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal inspectionFee;
 
@@ -119,12 +116,5 @@ public class PlatformSetting {
     @UpdateTimestamp
     private LocalDateTime updatedAt;
 
-    // Helper methods for backward compatibility
-    public BigDecimal getEffectivePlatformFee() {
-        return this.platformFeeValue != null ? this.platformFeeValue : this.transactionFee;
-    }
 
-    public String getEffectivePlatformFeeType() {
-        return this.platformFeeType != null ? this.platformFeeType : "PERCENTAGE";
-    }
 }
