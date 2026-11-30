@@ -146,6 +146,17 @@ public class PaymentAllocationService {
                 throw new BadRequestException("No fulfilment found for seller " + sellerId + " in order " + order.getId());
             }
 
+            // A recovery run may encounter an order for which some seller
+            // fulfilments were already credited before a previous allocation
+            // attempt failed.  Do not call creditSale for those fulfilments:
+            // it correctly rejects duplicate credits, but that rejection used
+            // to roll back the credits still missing from this same payment.
+            if (walletService.hasSaleCredit(fulfilment.getId())) {
+                log.info("Skipping already credited fulfilment {} while allocating payment {}",
+                        fulfilment.getId(), paymentId);
+                continue;
+            }
+
             // Update fulfilment with calculated amounts
             fulfilment.setSellerSubtotal(sellerGrossTotal);
             fulfilmentRepository.save(fulfilment);
