@@ -47,7 +47,7 @@ public class FulfilmentWalletService {
         // Check if already released
         if (walletService.hasReleaseTransaction(fulfilmentId)) {
             log.info("Fulfilment {} already released to available", fulfilmentId);
-            return SettlementResult.alreadyReleased();
+            return SettlementResult.alreadyReleasedResult();
         }
 
         // The amount to release is the seller's net earnings for this fulfilment
