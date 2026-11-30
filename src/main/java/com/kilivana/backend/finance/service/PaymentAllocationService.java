@@ -42,6 +42,7 @@ public class PaymentAllocationService {
     private final SellerFulfilmentRepository fulfilmentRepository;
     private final ShipmentRepository shipmentRepository;
     private final SellerWalletService walletService;
+    private final FinancialLedgerService ledgerService;
     private final PlatformSettingService platformSettingService;
     private final SettlementService settlementService;
 
@@ -59,8 +60,10 @@ public class PaymentAllocationService {
         }
 
         // Check if already allocated
-        if (payment.getQuoteId() == null && payment.getOrderId() != null) {
-            // For order-based payments, check if seller fulfilments already have credits
+        if (payment.getOrderId() != null) {
+            // The payment may have originated from a checkout quote, but is now
+            // linked to an order. Check its fulfilments before creating any
+            // wallet or platform-revenue entries again.
             List<SellerFulfilment> fulfilments = fulfilmentRepository.findByOrderId(payment.getOrderId());
             boolean alreadyAllocated = fulfilments.stream()
                     .allMatch(f -> walletService.hasSaleCredit(f.getId()));
@@ -105,11 +108,9 @@ public class PaymentAllocationService {
         Map<Long, Shipment> shipmentByFulfilment = shipments.stream()
                 .collect(Collectors.toMap(Shipment::getOrderId, s -> s)); // Simplified - need proper mapping
 
-        // Get delivery fee allocation policy from settings
+        // Delivery is a platform charge. It is not seller earnings and is
+        // recognized immediately once the buyer payment is confirmed.
         BigDecimal deliveryFee = order.getDeliveryFee();
-        BigDecimal totalProductAmount = items.stream()
-                .map(OrderItem::getSubtotal)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         for (Map.Entry<Long, List<OrderItem>> entry : itemsBySeller.entrySet()) {
             Long sellerId = entry.getKey();
@@ -119,11 +120,7 @@ public class PaymentAllocationService {
                     .map(OrderItem::getSubtotal)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-            // Calculate seller's share of delivery fee (proportional to product subtotal)
-            BigDecimal sellerDeliveryShare = deliveryFee.multiply(sellerSubtotal)
-                    .divide(totalProductAmount, 2, RoundingMode.HALF_UP);
-
-            BigDecimal sellerGrossTotal = sellerSubtotal.add(sellerDeliveryShare);
+            BigDecimal sellerGrossTotal = sellerSubtotal;
 
             // Calculate commission on product subtotal only (not delivery)
             BigDecimal commissionAmount;
@@ -135,8 +132,9 @@ public class PaymentAllocationService {
                         .setScale(2, RoundingMode.HALF_UP);
             }
 
-            // Net earnings = product subtotal - commission + delivery share
-            BigDecimal netEarnings = sellerSubtotal.subtract(commissionAmount).add(sellerDeliveryShare)
+            // Sellers receive product earnings less platform commission. The
+            // KES 1 delivery fee remains platform revenue.
+            BigDecimal netEarnings = sellerSubtotal.subtract(commissionAmount)
                     .setScale(2, RoundingMode.HALF_UP);
 
             SellerFulfilment fulfilment = fulfilmentBySeller.get(sellerId);
@@ -149,8 +147,8 @@ public class PaymentAllocationService {
             fulfilmentRepository.save(fulfilment);
 
             String reference = "SALE-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
-            String description = String.format("Order %s (Fulfilment %d): subtotal=%s, delivery_share=%s, commission=%s, net=%s",
-                    order.getCode(), fulfilment.getId(), sellerSubtotal, sellerDeliveryShare, commissionAmount, netEarnings);
+            String description = String.format("Order %s (Fulfilment %d): subtotal=%s, commission=%s, net=%s",
+                    order.getCode(), fulfilment.getId(), sellerSubtotal, commissionAmount, netEarnings);
 
             // Credit seller wallet (pending until delivery)
             walletService.creditSale(
@@ -187,6 +185,21 @@ public class PaymentAllocationService {
 
             log.info("Allocated payment {} to seller {}: gross={}, commission={}, net={}",
                     paymentId, sellerId, sellerGrossTotal, commissionAmount, netEarnings);
+        }
+
+        if (deliveryFee != null && deliveryFee.compareTo(BigDecimal.ZERO) > 0) {
+            ledgerService.postSimpleJournalEntry(
+                    "DELIVERY_FEE",
+                    payment.getId(),
+                    "Delivery fee collected for order " + order.getCode(),
+                    order.getBuyerId(),
+                    ledgerService.getOrCreatePlatformAccount(
+                            com.kilivana.backend.finance.enums.LedgerAccountType.PAYMENT_CLEARING).getId(),
+                    ledgerService.getOrCreatePlatformAccount(
+                            com.kilivana.backend.finance.enums.LedgerAccountType.OTHER_PLATFORM_REVENUE).getId(),
+                    deliveryFee,
+                    "KES " + deliveryFee + " delivery fee"
+            );
         }
 
         // Verify total allocation matches payment amount (within rounding)
