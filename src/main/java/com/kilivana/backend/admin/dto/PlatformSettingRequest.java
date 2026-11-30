@@ -13,9 +13,13 @@ import java.util.Map;
 @Data
 public class PlatformSettingRequest {
 
-    @NotNull(message = "transactionFee is required")
-    @DecimalMin(value = "0.0", message = "transactionFee must be non-negative")
-    private BigDecimal transactionFee;
+    @NotNull(message = "platformFeeValue is required")
+    @DecimalMin(value = "0.0", message = "platformFeeValue must be non-negative")
+    private BigDecimal platformFeeValue;
+
+    @NotNull(message = "platformFeeType is required")
+    @Pattern(regexp = "PERCENTAGE|FIXED", message = "platformFeeType must be PERCENTAGE or FIXED")
+    private String platformFeeType;
 
     @NotNull(message = "inspectionFee is required")
     @DecimalMin(value = "0.0", message = "inspectionFee must be non-negative")
@@ -24,13 +28,6 @@ public class PlatformSettingRequest {
     @NotNull(message = "payoutDelayDays is required")
     @Min(value = 0, message = "payoutDelayDays must be non-negative")
     private Integer payoutDelayDays;
-
-    // Platform fee settings
-    @Pattern(regexp = "PERCENTAGE|FIXED", message = "platformFeeType must be PERCENTAGE or FIXED")
-    private String platformFeeType;
-
-    @DecimalMin(value = "0.0", message = "platformFeeValue must be non-negative")
-    private BigDecimal platformFeeValue;
 
     @Pattern(regexp = "SELLER|BUYER", message = "platformFeeChargedTo must be SELLER or BUYER")
     private String platformFeeChargedTo;

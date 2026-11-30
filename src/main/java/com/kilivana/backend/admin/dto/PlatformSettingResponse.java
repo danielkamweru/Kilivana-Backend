@@ -12,14 +12,11 @@ import java.util.Map;
 @Builder
 public class PlatformSettingResponse {
 
-    private BigDecimal transactionFee;
+    private BigDecimal platformFeeValue;
+    private String platformFeeType;
+    private String platformFeeChargedTo;
     private BigDecimal inspectionFee;
     private Integer payoutDelayDays;
-
-    // Platform fee settings
-    private String platformFeeType;
-    private BigDecimal platformFeeValue;
-    private String platformFeeChargedTo;
     private Map<String, BigDecimal> platformFeeByCategory;
 
     // Transport fee settings
@@ -44,12 +41,11 @@ public class PlatformSettingResponse {
 
     public static PlatformSettingResponse fromEntity(PlatformSetting setting, Map<String, Boolean> prefs) {
         return PlatformSettingResponse.builder()
-                .transactionFee(setting.getTransactionFee())
+                .platformFeeValue(setting.getPlatformFeeValue())
+                .platformFeeType(setting.getPlatformFeeType())
+                .platformFeeChargedTo(setting.getPlatformFeeChargedTo())
                 .inspectionFee(setting.getInspectionFee())
                 .payoutDelayDays(setting.getPayoutDelayDays())
-                .platformFeeType(setting.getPlatformFeeType())
-                .platformFeeValue(setting.getPlatformFeeValue())
-                .platformFeeChargedTo(setting.getPlatformFeeChargedTo())
                 .platformFeeByCategory(setting.getPlatformFeeByCategory())
                 .transportFeeType(setting.getTransportFeeType())
                 .transportFeeDefault(setting.getTransportFeeDefault())
