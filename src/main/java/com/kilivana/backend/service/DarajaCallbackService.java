@@ -18,6 +18,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -223,14 +225,11 @@ public class DarajaCallbackService {
             log.info("Daraja callback processed for orderId={}, paymentId={}, status={}",
                     payment.getOrderId(), payment.getId(), payment.getStatus());
 
-            // Allocate payment to seller wallets if payment is successful and order exists
+            // Allocation is deliberately deferred until this transaction commits.
+            // A wallet/ledger problem must never roll back a confirmed M-Pesa
+            // payment or the order created from its quote.
             if (payment.getStatus() == PaymentStatus.PAID && payment.getOrderId() != null) {
-                try {
-                    paymentAllocationService.allocatePayment(payment.getId());
-                } catch (Exception e) {
-                    log.error("Failed to allocate payment {} to seller wallets: {}", payment.getId(), e.getMessage(), e);
-                    // Don't fail the callback - allocation can be retried via reconciliation
-                }
+                allocateAfterCommit(payment.getId());
             }
 
         } catch (Exception e) {
@@ -455,14 +454,25 @@ public class DarajaCallbackService {
         log.info("Reconciliation complete for orderId={}, paymentId={}, status={}",
                 payment.getOrderId(), payment.getId(), payment.getStatus());
 
-        // Allocate payment to seller wallets if reconciliation confirms PAID and order exists
+        // As with a direct callback, only allocate after the payment/order
+        // transaction commits so an allocation failure cannot undo payment success.
         if (payment.getStatus() == PaymentStatus.PAID && payment.getOrderId() != null) {
-            try {
-                paymentAllocationService.allocatePayment(payment.getId());
-            } catch (Exception e) {
-                log.error("Failed to allocate payment {} to seller wallets after reconciliation: {}", payment.getId(), e.getMessage(), e);
-            }
+            allocateAfterCommit(payment.getId());
         }
+    }
+
+    private void allocateAfterCommit(Long paymentId) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    paymentAllocationService.allocatePayment(paymentId);
+                } catch (Exception e) {
+                    log.error("Payment {} was confirmed, but seller-wallet allocation failed: {}",
+                            paymentId, e.getMessage(), e);
+                }
+            }
+        });
     }
 
     /**

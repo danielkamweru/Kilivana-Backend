@@ -8,7 +8,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -51,7 +50,6 @@ public class PaymentReconciliationService {
      * FAILED locally.
      */
     @Scheduled(fixedDelay = 120_000, initialDelay = 120_000)
-    @Transactional
     public void reconcilePendingPayments() {
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime reconcileCutoff = now.minusMinutes(RECONCILIATION_MIN_AGE_MINUTES);
