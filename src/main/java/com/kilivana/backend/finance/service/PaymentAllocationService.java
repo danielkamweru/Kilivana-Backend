@@ -174,9 +174,9 @@ public class PaymentAllocationService {
             if (shipment != null) {
                 try {
                     settlementService.createPendingSettlement(
-                            order.getId(),
                             shipment.getId(),
-                            payment.getId()
+                            payment.getId(),
+                            order.getBuyerId()
                     );
                     log.info("Created pending settlement for shipment {} order {}", shipment.getId(), order.getId());
                 } catch (Exception e) {
