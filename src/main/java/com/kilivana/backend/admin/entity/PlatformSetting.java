@@ -15,8 +15,9 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Singleton platform configuration: transaction fee, inspection fee, and payout delay.
+ * Singleton platform configuration: platform fee and payout settings.
  * There is exactly one row (id = 1); the service layer enforces this.
+ * Delivery fee is fixed at KES 1 in CheckoutService and is not configurable here.
  */
 @Entity
 @Table(name = "platform_settings")
@@ -29,9 +30,6 @@ public class PlatformSetting {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
-    @Column(nullable = false, precision = 10, scale = 2)
-    private BigDecimal inspectionFee;
 
     @Column(nullable = false)
     private Integer payoutDelayDays;

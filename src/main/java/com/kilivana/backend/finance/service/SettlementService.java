@@ -111,7 +111,6 @@ public class SettlementService {
                 .status(SettlementStatus.PENDING_DELIVERY)
                 .productSubtotal(calc.productSubtotal)
                 .transportFee(calc.transportFee)
-                .inspectionFee(calc.inspectionFee)
                 .platformFee(calc.platformFee)
                 .sellerNetEarnings(calc.sellerNetEarnings)
                 .transportProviderPayable(calc.transportProviderPayable)
@@ -456,11 +455,8 @@ public class SettlementService {
         // Calculate transport fee
         BigDecimal transportFee = calculateTransportFee(shipment, settings);
 
-        // Calculate inspection fee (if applicable)
-        BigDecimal inspectionFee = settings.getInspectionFee() != null ? settings.getInspectionFee() : BigDecimal.ZERO;
-
         // Total collected from buyer
-        BigDecimal totalCollected = productSubtotal.add(transportFee).add(inspectionFee);
+        BigDecimal totalCollected = productSubtotal.add(transportFee);
 
         // Determine who bears platform fee
         String platformFeeChargedTo = settings.getPlatformFeeChargedTo() != null
@@ -487,7 +483,6 @@ public class SettlementService {
         return SettlementCalculation.builder()
                 .productSubtotal(productSubtotal)
                 .transportFee(transportFee)
-                .inspectionFee(inspectionFee)
                 .platformFee(platformFee)
                 .sellerNetEarnings(sellerNetEarnings)
                 .transportProviderPayable(transportProviderPayable)
@@ -576,17 +571,6 @@ public class SettlementService {
                     .amount(calc.transportProviderPayable)
                     .recipientUserId(settlement.getTransportProviderId())
                     .description("Transport fee for shipment " + settlement.getShipmentId())
-                    .build();
-            allocationRepository.save(alloc);
-        }
-
-        // Inspection fee allocation
-        if (calc.inspectionFee != null && calc.inspectionFee.compareTo(BigDecimal.ZERO) > 0) {
-            SettlementAllocation alloc = SettlementAllocation.builder()
-                    .settlementId(settlement.getId())
-                    .allocationType(SettlementAllocationType.INSPECTION_FEE)
-                    .amount(calc.inspectionFee)
-                    .description("Inspection fee for shipment " + settlement.getShipmentId())
                     .build();
             allocationRepository.save(alloc);
         }
@@ -729,7 +713,6 @@ public class SettlementService {
     public static class SettlementCalculation {
         private BigDecimal productSubtotal;
         private BigDecimal transportFee;
-        private BigDecimal inspectionFee;
         private BigDecimal platformFee;
         private BigDecimal sellerNetEarnings;
         private BigDecimal transportProviderPayable;

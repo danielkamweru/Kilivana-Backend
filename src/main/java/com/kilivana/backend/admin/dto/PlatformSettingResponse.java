@@ -15,7 +15,6 @@ public class PlatformSettingResponse {
     private BigDecimal platformFeeValue;
     private String platformFeeType;
     private String platformFeeChargedTo;
-    private BigDecimal inspectionFee;
     private Integer payoutDelayDays;
     private Map<String, BigDecimal> platformFeeByCategory;
 
@@ -44,7 +43,6 @@ public class PlatformSettingResponse {
                 .platformFeeValue(setting.getPlatformFeeValue())
                 .platformFeeType(setting.getPlatformFeeType())
                 .platformFeeChargedTo(setting.getPlatformFeeChargedTo())
-                .inspectionFee(setting.getInspectionFee())
                 .payoutDelayDays(setting.getPayoutDelayDays())
                 .platformFeeByCategory(setting.getPlatformFeeByCategory())
                 .transportFeeType(setting.getTransportFeeType())

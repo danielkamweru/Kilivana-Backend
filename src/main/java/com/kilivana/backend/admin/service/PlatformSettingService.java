@@ -25,7 +25,6 @@ public class PlatformSettingService {
     private final AuditLogService auditLogService;
 
     private static final BigDecimal DEFAULT_PLATFORM_FEE_VALUE = new BigDecimal("3.00");
-    private static final BigDecimal DEFAULT_INSPECTION_FEE = new BigDecimal("50.00");
     private static final int DEFAULT_PAYOUT_DELAY_DAYS = 3;
     private static final BigDecimal MAX_PLATFORM_FEE_VALUE = new BigDecimal("100.00");
     private static final int MAX_PAYOUT_DELAY_DAYS = 365;
@@ -40,7 +39,6 @@ public class PlatformSettingService {
                         .platformFeeValue(DEFAULT_PLATFORM_FEE_VALUE)
                         .platformFeeType("PERCENTAGE")
                         .platformFeeChargedTo("SELLER")
-                        .inspectionFee(DEFAULT_INSPECTION_FEE)
                         .payoutDelayDays(DEFAULT_PAYOUT_DELAY_DAYS)
                         .build());
                 log.info("Initialized default platform settings");
@@ -70,9 +68,6 @@ public class PlatformSettingService {
         }
         if (request.getPlatformFeeType() != null) {
             setting.setPlatformFeeType(request.getPlatformFeeType());
-        }
-        if (request.getInspectionFee() != null) {
-            setting.setInspectionFee(request.getInspectionFee());
         }
         if (request.getPayoutDelayDays() != null) {
             setting.setPayoutDelayDays(request.getPayoutDelayDays());
@@ -135,9 +130,9 @@ public class PlatformSettingService {
         }
 
         auditLogService.log(adminId, "UPDATE_PLATFORM_SETTINGS", "PlatformSetting", saved.getId(),
-                String.format("platformFeeValue=%s, platformFeeType=%s, inspectionFee=%s, payoutDelayDays=%d, transportFeeType=%s, transportFeeDefault=%s",
+                String.format("platformFeeValue=%s, platformFeeType=%s, payoutDelayDays=%d, transportFeeType=%s, transportFeeDefault=%s",
                         saved.getPlatformFeeValue(), saved.getPlatformFeeType(),
-                        saved.getInspectionFee(), saved.getPayoutDelayDays(),
+                        saved.getPayoutDelayDays(),
                         saved.getTransportFeeType(), saved.getTransportFeeDefault()));
 
         return PlatformSettingResponse.fromEntity(saved, preferenceService.getAllPreferences());
@@ -148,10 +143,6 @@ public class PlatformSettingService {
                 || request.getPlatformFeeValue().compareTo(BigDecimal.ZERO) < 0
                 || request.getPlatformFeeValue().compareTo(MAX_PLATFORM_FEE_VALUE) > 0) {
             throw new BadRequestException("platformFeeValue must be between 0 and " + MAX_PLATFORM_FEE_VALUE);
-        }
-        if (request.getInspectionFee() == null
-                || request.getInspectionFee().compareTo(BigDecimal.ZERO) < 0) {
-            throw new BadRequestException("inspectionFee must be non-negative");
         }
         if (request.getPayoutDelayDays() == null
                 || request.getPayoutDelayDays() < 0
