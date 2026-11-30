@@ -49,8 +49,13 @@ public class SellerPayout {
     @Column(name = "wallet_id", nullable = false)
     private Long walletId;
 
-    @Column(name = "payout_account_id", nullable = false)
+    /** Null for a farmer payout sent to the phone supplied with that request. */
+    @Column(name = "payout_account_id")
     private Long payoutAccountId;
+
+    /** M-Pesa destination supplied with a farmer withdrawal request. */
+    @Column(name = "mpesa_phone", length = 15)
+    private String mpesaPhone;
 
     /** Amount requested by seller. */
     @Column(nullable = false, precision = 18, scale = 2)

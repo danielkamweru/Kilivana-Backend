@@ -406,6 +406,9 @@ public class FinanceDtos {
     @AllArgsConstructor
     public static class SellerPayoutRequest {
         private BigDecimal amount;
+        /** Required for farmer withdrawals; Safaricom format: 2547XXXXXXXX. */
+        private String mpesaPhone;
+        /** Retained for suppliers and existing payout-account clients. */
         private Long payoutAccountId;
     }
 

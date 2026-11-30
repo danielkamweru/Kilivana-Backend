@@ -6,6 +6,7 @@ import com.kilivana.backend.common.enums.UserRole;
 import com.kilivana.backend.common.exception.BadRequestException;
 import com.kilivana.backend.common.exception.ResourceNotFoundException;
 import com.kilivana.backend.finance.dto.FinanceDtos;
+import com.kilivana.backend.finance.enums.PayoutMethod;
 import com.kilivana.backend.finance.enums.PayoutStatus;
 import com.kilivana.backend.finance.entity.SellerPayout;
 import com.kilivana.backend.finance.entity.SellerPayoutAccount;
@@ -75,9 +76,13 @@ public class SellerPayoutService {
             throw new BadRequestException("Insufficient available balance: " + wallet.getAvailableBalance() + " < " + request.getAmount());
         }
 
-        // Get payout account
-        SellerPayoutAccount account;
-        if (request.getPayoutAccountId() != null) {
+        // Farmers choose their M-Pesa destination for each withdrawal. This
+        // deliberately does not create or require a saved payout account.
+        SellerPayoutAccount account = null;
+        String mpesaPhone = null;
+        if (seller.getRole() == UserRole.FARMER) {
+            mpesaPhone = validateMpesaPhone(request.getMpesaPhone());
+        } else if (request.getPayoutAccountId() != null) {
             account = accountRepository.findById(request.getPayoutAccountId())
                     .orElseThrow(() -> new ResourceNotFoundException("SellerPayoutAccount", request.getPayoutAccountId()));
             if (!account.getSellerId().equals(sellerId)) {
@@ -89,7 +94,7 @@ public class SellerPayoutService {
                     .orElseThrow(() -> new BadRequestException("No default payout account set. Please add a payout account first."));
         }
 
-        if (!"VERIFIED".equals(account.getVerificationStatus())) {
+        if (account != null && !"VERIFIED".equals(account.getVerificationStatus())) {
             throw new BadRequestException("Payout account is not verified. Please verify your account before withdrawing.");
         }
 
@@ -108,14 +113,17 @@ public class SellerPayoutService {
         String reference = "PO-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
         String idempotencyKey = "IDEMP-" + UUID.randomUUID().toString().substring(0, 16).toUpperCase();
 
-        String destinationSnapshot = buildDestinationSnapshot(account);
+        String destinationSnapshot = account != null
+                ? buildDestinationSnapshot(account)
+                : "M-Pesa to " + maskMpesaPhone(mpesaPhone);
 
         SellerPayout payout = SellerPayout.builder()
                 .sellerId(sellerId)
                 .walletId(wallet.getId())
-                .payoutAccountId(account.getId())
+                .payoutAccountId(account != null ? account.getId() : null)
+                .mpesaPhone(mpesaPhone)
                 .amount(request.getAmount())
-                .payoutMethod(account.getPayoutMethod())
+                .payoutMethod(account != null ? account.getPayoutMethod() : PayoutMethod.MPESA)
                 .destinationSnapshot(destinationSnapshot)
                 .status(PayoutStatus.PENDING)
                 .reference(reference)
@@ -133,12 +141,13 @@ public class SellerPayoutService {
                 "PAYOUT_REQUESTED",
                 "SellerPayout",
                 saved.getId(),
-                String.format("seller_id=%d, amount=%s, account_id=%d, reference=%s, role=%s",
-                        sellerId, request.getAmount(), account.getId(), reference, seller.getRole().name())
+                String.format("seller_id=%d, amount=%s, account_id=%s, reference=%s, role=%s",
+                        sellerId, request.getAmount(), account != null ? account.getId() : "direct-mpesa",
+                        reference, seller.getRole().name())
         );
 
-        log.info("Withdrawal request {} created for seller {} ({}): amount={}, account={}",
-                saved.getId(), sellerId, seller.getRole().name(), request.getAmount(), account.getId());
+        log.info("Withdrawal request {} created for seller {} ({}): amount={}, destination={}",
+                saved.getId(), sellerId, seller.getRole().name(), request.getAmount(), destinationSnapshot);
         return saved;
     }
 
@@ -217,9 +226,14 @@ public class SellerPayoutService {
             throw new BadRequestException("Maximum payout attempts (3) exceeded for payout " + payoutId);
         }
 
-        // Get payout account details
-        SellerPayoutAccount account = accountRepository.findById(payout.getPayoutAccountId())
-                .orElseThrow(() -> new ResourceNotFoundException("SellerPayoutAccount", payout.getPayoutAccountId()));
+        String destinationPhone;
+        if (payout.getMpesaPhone() != null) {
+            destinationPhone = payout.getMpesaPhone();
+        } else {
+            SellerPayoutAccount account = accountRepository.findById(payout.getPayoutAccountId())
+                    .orElseThrow(() -> new ResourceNotFoundException("SellerPayoutAccount", payout.getPayoutAccountId()));
+            destinationPhone = account.getMpesaPhone();
+        }
 
         // Initiate B2C payment
         payout.setStatus(PayoutStatus.PROCESSING);
@@ -229,7 +243,7 @@ public class SellerPayoutService {
 
         try {
             String providerRef = b2cService.initiateB2CPayment(
-                    account.getMpesaPhone(),
+                    destinationPhone,
                     payout.getAmount(),
                     payout.getReference(),
                     payout.getIdempotencyKey()
@@ -400,5 +414,16 @@ public class SellerPayoutService {
         } else {
             return "Bank: " + account.getBankName() + " " + account.getMaskedBankAccount() + " (" + account.getAccountName() + ")";
         }
+    }
+
+    private static String validateMpesaPhone(String phone) {
+        if (phone == null || !phone.matches("^254(7\\d{8}|1\\d{8}|11\\d{7})$")) {
+            throw new BadRequestException("Phone number must be a valid Safaricom number in 2547XXXXXXXX, 2541XXXXXXXX, or 25411XXXXXXX format");
+        }
+        return phone;
+    }
+
+    private static String maskMpesaPhone(String phone) {
+        return phone.substring(0, 3) + "***" + phone.substring(phone.length() - 2);
     }
 }
