@@ -52,14 +52,14 @@ public class AdminFinanceController {
         BigDecimal platformRevenue = ledgerService.getPlatformRevenue(
                 LocalDateTime.now().minusMonths(1), LocalDateTime.now());
 
-        // Gross order volume = total successful payments in period
-        // Seller payables = sum of all seller payable balances
-        BigDecimal sellerPayables = BigDecimal.ZERO; // Would query ledger
+        // Seller payables are the balance currently owed to sellers, including
+        // pending, available, and withdrawal-processing funds.
+        BigDecimal sellerPayables = walletService.getTotalSellerPayables();
         BigDecimal pendingPayouts = BigDecimal.ZERO;
         BigDecimal settledFunds = BigDecimal.ZERO;
         BigDecimal openRefunds = BigDecimal.ZERO;
         BigDecimal totalCollections = BigDecimal.ZERO;
-        BigDecimal totalPayouts = BigDecimal.ZERO;
+        BigDecimal totalPayouts = walletService.getTotalPaidOut();
         BigDecimal totalRefunds = BigDecimal.ZERO;
 
         // Get from payout service
