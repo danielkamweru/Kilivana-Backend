@@ -76,27 +76,9 @@ public class SellerPayoutService {
             throw new BadRequestException("Insufficient available balance: " + wallet.getAvailableBalance() + " < " + request.getAmount());
         }
 
-        // Farmers choose their M-Pesa destination for each withdrawal. This
+        // Sellers choose their M-Pesa destination for each withdrawal. This
         // deliberately does not create or require a saved payout account.
-        SellerPayoutAccount account = null;
-        String mpesaPhone = null;
-        if (seller.getRole() == UserRole.FARMER) {
-            mpesaPhone = validateMpesaPhone(request.getMpesaPhone());
-        } else if (request.getPayoutAccountId() != null) {
-            account = accountRepository.findById(request.getPayoutAccountId())
-                    .orElseThrow(() -> new ResourceNotFoundException("SellerPayoutAccount", request.getPayoutAccountId()));
-            if (!account.getSellerId().equals(sellerId)) {
-                throw new BadRequestException("Payout account does not belong to this seller");
-            }
-        } else {
-            // Use default account
-            account = accountRepository.findBySellerIdAndIsDefaultTrue(sellerId)
-                    .orElseThrow(() -> new BadRequestException("No default payout account set. Please add a payout account first."));
-        }
-
-        if (account != null && !"VERIFIED".equals(account.getVerificationStatus())) {
-            throw new BadRequestException("Payout account is not verified. Please verify your account before withdrawing.");
-        }
+        String mpesaPhone = validateMpesaPhone(request.getMpesaPhone());
 
         // Check for duplicate pending request
         List<SellerPayout> pending = payoutRepository.findBySellerId(sellerId).stream()
@@ -113,17 +95,15 @@ public class SellerPayoutService {
         String reference = "PO-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
         String idempotencyKey = "IDEMP-" + UUID.randomUUID().toString().substring(0, 16).toUpperCase();
 
-        String destinationSnapshot = account != null
-                ? buildDestinationSnapshot(account)
-                : "M-Pesa to " + maskMpesaPhone(mpesaPhone);
+        String destinationSnapshot = "M-Pesa to " + maskMpesaPhone(mpesaPhone);
 
         SellerPayout payout = SellerPayout.builder()
                 .sellerId(sellerId)
                 .walletId(wallet.getId())
-                .payoutAccountId(account != null ? account.getId() : null)
+                .payoutAccountId(null)
                 .mpesaPhone(mpesaPhone)
                 .amount(request.getAmount())
-                .payoutMethod(account != null ? account.getPayoutMethod() : PayoutMethod.MPESA)
+                .payoutMethod(PayoutMethod.MPESA)
                 .destinationSnapshot(destinationSnapshot)
                 .status(PayoutStatus.PENDING)
                 .reference(reference)
@@ -142,7 +122,7 @@ public class SellerPayoutService {
                 "SellerPayout",
                 saved.getId(),
                 String.format("seller_id=%d, amount=%s, account_id=%s, reference=%s, role=%s",
-                        sellerId, request.getAmount(), account != null ? account.getId() : "direct-mpesa",
+                        sellerId, request.getAmount(), "direct-mpesa",
                         reference, seller.getRole().name())
         );
 
