@@ -287,6 +287,15 @@ public class SellerPayoutService {
         SellerPayout payout = payoutRepository.findByProviderReference(providerReference)
                 .orElseThrow(() -> new ResourceNotFoundException("SellerPayout with providerReference: " + providerReference));
 
+        // Safaricom may retry a result callback. A terminal payout has already
+        // updated its wallet reservation, so processing a duplicate would either
+        // double-pay it in the ledger or try to reverse funds twice.
+        if (payout.getStatus() == PayoutStatus.PAID || payout.getStatus() == PayoutStatus.FAILED
+                || payout.getStatus() == PayoutStatus.REJECTED) {
+            log.info("Ignoring duplicate B2C callback for terminal payout {} ({})", payout.getId(), payout.getStatus());
+            return;
+        }
+
         payout.setProviderReference(providerReference);
         payout.setProviderResultCode(resultCode);
         payout.setProviderResultDesc(resultDesc);
