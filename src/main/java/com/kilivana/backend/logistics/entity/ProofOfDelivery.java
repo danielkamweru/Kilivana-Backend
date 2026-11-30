@@ -58,4 +58,14 @@ public class ProofOfDelivery {
     @Column(nullable = false, updatable = false)
     @CreationTimestamp
     private LocalDateTime deliveredAt;
+
+    /** Confirmation outcome returned to the caller; these fields are not persisted. */
+    @Transient
+    private String deliveryStatus;
+
+    @Transient
+    private Boolean settlementTriggered;
+
+    @Transient
+    private String settlementResult;
 }

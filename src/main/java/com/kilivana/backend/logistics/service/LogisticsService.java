@@ -22,6 +22,7 @@ import com.kilivana.backend.ecommerce.entity.OrderEvent;
 import com.kilivana.backend.ecommerce.repository.OrderEventRepository;
 import com.kilivana.backend.ecommerce.repository.OrderItemRepository;
 import com.kilivana.backend.ecommerce.repository.OrderRepository;
+import com.kilivana.backend.finance.service.FulfilmentWalletService;
 import com.kilivana.backend.logistics.entity.DeliveryEvent;
 import com.kilivana.backend.logistics.entity.DeliveryTrip;
 import com.kilivana.backend.logistics.entity.LogisticsJob;
@@ -33,10 +34,13 @@ import com.kilivana.backend.logistics.repository.DeliveryEventRepository;
 import com.kilivana.backend.logistics.repository.DeliveryTripRepository;
 import com.kilivana.backend.logistics.repository.ProofOfDeliveryRepository;
 import com.kilivana.backend.logistics.repository.TrackingEventRepository;
+import com.kilivana.backend.logistics.fulfilment.entity.SellerFulfilment;
+import com.kilivana.backend.logistics.fulfilment.repository.SellerFulfilmentRepository;
 import com.kilivana.backend.logistics.service.TrackingStopService;
 import com.kilivana.backend.logistics.enums.DeliveryTripStatus;
 import com.kilivana.backend.mail.DeliveryOtpNotifier;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -69,6 +73,7 @@ import java.util.stream.Collectors;
  *       even when the method throws, so the lockout is reachable.</li>
  * </ul>
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class LogisticsService {
@@ -87,6 +92,8 @@ public class LogisticsService {
     private final DriverProfileRepository driverProfileRepository;
     private final DeliveryEventRepository deliveryEventRepository;
     private final DeliveryTripRepository deliveryTripRepository;
+    private final SellerFulfilmentRepository fulfilmentRepository;
+    private final FulfilmentWalletService fulfilmentWalletService;
 
     private static final SecureRandom OTP_RANDOM = new SecureRandom();
     private static final int OTP_LENGTH = 6;
@@ -804,11 +811,62 @@ public class LogisticsService {
         recordDeliveryEvent(job, activeTrip == null ? null : activeTrip.getId(),
                 "DELIVERY_COMPLETED", currentActorId(),
                 com.kilivana.backend.security.CurrentUser.getRole(), null, null);
+        DeliverySettlementOutcome settlement = settleDeliveredJob(job, currentActorId());
+        savedProof.setDeliveryStatus(DeliveryStatus.DELIVERED.wire());
+        savedProof.setSettlementTriggered(settlement.releasedCount() > 0);
+        savedProof.setSettlementResult(settlement.message());
         releaseDriver(job);
         syncOrderStatus(job);
         trackingStopService.maybeStopTracking(job.getId());
         return savedProof;
     }
+
+    /**
+     * Releases only the seller fulfilment represented by a seller-specific job.
+     * Older order-wide jobs have no seller id, so each collected fulfilment is
+     * settled independently. The fulfilment wallet service owns the idempotent
+     * balance movement and immutable wallet transaction.
+     */
+    private DeliverySettlementOutcome settleDeliveredJob(LogisticsJob job, Long actorId) {
+        List<SellerFulfilment> fulfilments;
+        if (job.getSellerId() != null) {
+            fulfilments = fulfilmentRepository.findByOrderIdAndSellerId(job.getOrderId(), job.getSellerId())
+                    .map(List::of)
+                    .orElse(List.of());
+        } else {
+            fulfilments = fulfilmentRepository.findByOrderId(job.getOrderId());
+        }
+
+        int released = 0;
+        int alreadyReleased = 0;
+        BigDecimal amount = BigDecimal.ZERO;
+        for (SellerFulfilment fulfilment : fulfilments) {
+            FulfilmentWalletService.SettlementResult result =
+                    fulfilmentWalletService.onFulfilmentDelivered(fulfilment.getId(), actorId);
+            if (result.released()) {
+                released++;
+                amount = amount.add(result.amount());
+            } else if (result.alreadyReleased()) {
+                alreadyReleased++;
+            }
+        }
+
+        String message;
+        if (released > 0) {
+            message = "released " + amount + " for " + released + " seller fulfilment(s)";
+            log.info("Delivery settlement succeeded: job={}, order={}, {}", job.getId(), job.getOrderId(), message);
+        } else if (alreadyReleased > 0) {
+            message = "already settled";
+            log.info("Delivery settlement already completed: job={}, order={}", job.getId(), job.getOrderId());
+        } else {
+            message = fulfilments.isEmpty() ? "no matching seller fulfilment" : "no collected fulfilment with pending earnings";
+            log.warn("Delivery settlement not released: job={}, order={}, reason={}",
+                    job.getId(), job.getOrderId(), message);
+        }
+        return new DeliverySettlementOutcome(released, message);
+    }
+
+    private record DeliverySettlementOutcome(int releasedCount, String message) { }
 
     private static boolean isDeviceLocalUri(String value) {
         if (value == null) {

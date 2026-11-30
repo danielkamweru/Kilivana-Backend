@@ -21,6 +21,8 @@ import com.kilivana.backend.logistics.repository.DeliveryEventRepository;
 import com.kilivana.backend.logistics.repository.DeliveryTripRepository;
 import com.kilivana.backend.mail.DeliveryOtpNotifier;
 import com.kilivana.backend.logistics.service.TrackingStopService;
+import com.kilivana.backend.logistics.fulfilment.repository.SellerFulfilmentRepository;
+import com.kilivana.backend.finance.service.FulfilmentWalletService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,10 +38,12 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -88,6 +92,12 @@ class LogisticsServiceTest {
     @Mock
     private TrackingStopService trackingStopService;
 
+    @Mock
+    private SellerFulfilmentRepository fulfilmentRepository;
+
+    @Mock
+    private FulfilmentWalletService fulfilmentWalletService;
+
     /**
      * A real encoder, spied rather than stubbed: the point of these tests is that the
      * stored value is a genuine one-way hash, which a mocked encoder would not prove.
@@ -109,6 +119,10 @@ class LogisticsServiceTest {
                         .deliveryFee(new BigDecimal("25.00"))
                         .total(new BigDecimal("125.00"))
                         .build()));
+        when(fulfilmentRepository.findByOrderId(any())).thenReturn(List.of());
+        // Mock FulfilmentWalletService to return skipped result (no fulfilments)
+        when(fulfilmentWalletService.onFulfilmentDelivered(anyLong(), anyLong()))
+                .thenReturn(FulfilmentWalletService.SettlementResult.skipped("no fulfilments"));
     }
 
     private LogisticsJobRepository noopJobRepo() {

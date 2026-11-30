@@ -128,11 +128,10 @@ public class SellerFulfilmentService {
         log.info("Seller fulfilment {} status {} -> {} (updated by {})",
                 fulfilmentId, previous.wire(), status.wire(), updatedBy);
 
-        // Integrate with wallet service for financial lifecycle
+        // Collection establishes driver custody only. Release seller earnings
+        // after the buyer's delivery OTP is confirmed, not at collection.
         try {
-            if (status == FulfilmentStatus.COLLECTED) {
-                fulfilmentWalletService.onFulfilmentDelivered(fulfilmentId, updatedBy);
-            } else if (status == FulfilmentStatus.CANCELLED) {
+            if (status == FulfilmentStatus.CANCELLED) {
                 String reason = "Fulfilment cancelled by user " + updatedBy;
                 fulfilmentWalletService.onFulfilmentCancelled(fulfilmentId, updatedBy, reason);
             }
