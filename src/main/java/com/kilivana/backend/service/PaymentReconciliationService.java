@@ -4,6 +4,7 @@ import com.kilivana.backend.common.enums.PaymentStatus;
 import com.kilivana.backend.config.DarajaProperties;
 import com.kilivana.backend.ecommerce.entity.Payment;
 import com.kilivana.backend.ecommerce.repository.PaymentRepository;
+import com.kilivana.backend.finance.service.PaymentAllocationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -41,6 +42,7 @@ public class PaymentReconciliationService {
     private final DarajaService darajaService;
     private final DarajaCallbackService callbackService;
     private final DarajaProperties darajaProperties;
+    private final PaymentAllocationService paymentAllocationService;
 
     /**
      * Reconciles all PENDING payments that are older than the minimum age and
@@ -99,6 +101,34 @@ public class PaymentReconciliationService {
                 if (timedOut) {
                     callbackService.timeoutPayment(payment.getId());
                 }
+            }
+        }
+    }
+
+    /**
+     * Recovers wallet allocations for PAID payments that were confirmed but
+     * failed to allocate seller credits. Runs every 15 minutes.
+     *
+     * <p>This handles cases where the Daraja callback succeeded and marked
+     * the payment PAID, but the after-commit allocation (via
+     * {@link DarajaCallbackService#allocateAfterCommit}) threw an exception
+     * that was caught and logged without retry.
+     */
+    @Scheduled(fixedDelay = 900_000, initialDelay = 300_000) // Every 15 min, start after 5 min
+    public void recoverMissingAllocations() {
+        List<Long> paymentIds = paymentAllocationService.findPaymentsWithMissingAllocations();
+        if (paymentIds.isEmpty()) {
+            return;
+        }
+
+        log.info("Recovery: found {} PAID payment(s) with missing wallet allocations", paymentIds.size());
+
+        for (Long paymentId : paymentIds) {
+            try {
+                paymentAllocationService.retryAllocation(paymentId);
+            } catch (Exception e) {
+                log.error("Recovery allocation failed for payment {}: {}", paymentId, e.getMessage(), e);
+                // Continue with other payments
             }
         }
     }

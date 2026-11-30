@@ -65,6 +65,10 @@ public class PaymentAllocationService {
             // linked to an order. Check its fulfilments before creating any
             // wallet or platform-revenue entries again.
             List<SellerFulfilment> fulfilments = fulfilmentRepository.findByOrderId(payment.getOrderId());
+            if (fulfilments.isEmpty()) {
+                log.warn("No fulfilments found for order {}; cannot allocate payment {}", payment.getOrderId(), paymentId);
+                return;
+            }
             boolean alreadyAllocated = fulfilments.stream()
                     .allMatch(f -> walletService.hasSaleCredit(f.getId()));
             if (alreadyAllocated) {
@@ -221,5 +225,72 @@ public class PaymentAllocationService {
     @Transactional(readOnly = true)
     public boolean hasSaleCredit(Long sellerFulfilmentId) {
         return walletService.hasSaleCredit(sellerFulfilmentId);
+    }
+
+    /**
+     * Idempotent recovery method to retry wallet allocation for a PAID payment.
+     * Can be safely called multiple times - will skip already-allocated fulfilments.
+     * Returns true if allocation was performed (or already complete), false if payment
+     * cannot be allocated (e.g., not PAID, no order, no fulfilments).
+     */
+    @Transactional
+    public boolean retryAllocation(Long paymentId) {
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
+
+        if (payment.getStatus() != PaymentStatus.PAID) {
+            log.info("Payment {} not in PAID status ({}), skipping recovery allocation",
+                    paymentId, payment.getStatus());
+            return false;
+        }
+
+        if (payment.getOrderId() == null) {
+            log.warn("Payment {} has no orderId, cannot allocate", paymentId);
+            return false;
+        }
+
+        List<SellerFulfilment> fulfilments = fulfilmentRepository.findByOrderId(payment.getOrderId());
+        if (fulfilments.isEmpty()) {
+            log.warn("No fulfilments found for order {}; cannot allocate payment {}", payment.getOrderId(), paymentId);
+            return false;
+        }
+
+        // Check if any fulfilment is missing allocation
+        boolean anyMissing = fulfilments.stream()
+                .anyMatch(f -> !walletService.hasSaleCredit(f.getId()));
+
+        if (!anyMissing) {
+            log.info("Payment {} already fully allocated to all sellers", paymentId);
+            return true;
+        }
+
+        log.info("Recovery allocation for payment {}: {} of {} fulfilments missing credits",
+                paymentId, 
+                fulfilments.stream().filter(f -> !walletService.hasSaleCredit(f.getId())).count(),
+                fulfilments.size());
+
+        // Perform allocation - the allocatePayment method handles idempotency per fulfilment
+        allocatePayment(paymentId);
+        return true;
+    }
+
+    /**
+     * Finds all PAID payments that have missing wallet allocations.
+     * Useful for batch recovery operations.
+     */
+    @Transactional(readOnly = true)
+    public List<Long> findPaymentsWithMissingAllocations() {
+        List<Payment> paidPayments = paymentRepository.findByStatus(PaymentStatus.PAID);
+        return paidPayments.stream()
+                .filter(p -> p.getOrderId() != null)
+                .filter(p -> {
+                    List<SellerFulfilment> fulfilments = fulfilmentRepository.findByOrderId(p.getOrderId());
+                    if (fulfilments.isEmpty()) {
+                        return true; // Missing fulfilments = missing allocation
+                    }
+                    return fulfilments.stream().anyMatch(f -> !walletService.hasSaleCredit(f.getId()));
+                })
+                .map(Payment::getId)
+                .toList();
     }
 }
