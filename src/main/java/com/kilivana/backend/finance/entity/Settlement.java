@@ -85,11 +85,6 @@ public class Settlement {
     @Builder.Default
     private BigDecimal transportFee = BigDecimal.ZERO;
 
-    /** Inspection fee collected for this shipment. */
-    @Column(name = "inspection_fee", nullable = false, precision = 18, scale = 2)
-    @Builder.Default
-    private BigDecimal inspectionFee = BigDecimal.ZERO;
-
     /** Platform commission/fee. */
     @Column(name = "platform_fee", nullable = false, precision = 18, scale = 2)
     @Builder.Default
@@ -233,9 +228,9 @@ public class Settlement {
         return sellerNetEarnings.add(transportProviderPayable).add(platformRevenue);
     }
 
-    /** Gross amount (product subtotal + transport fee + inspection fee). */
+    /** Gross amount (product subtotal + transport fee). */
     public BigDecimal getGrossAmount() {
-        return productSubtotal.add(transportFee).add(inspectionFee);
+        return productSubtotal.add(transportFee);
     }
 
     /** Commission amount (same as platform fee). */
@@ -246,11 +241,6 @@ public class Settlement {
     /** Transport fee amount. */
     public BigDecimal getTransportFeeAmount() {
         return transportFee;
-    }
-
-    /** Inspection fee amount. */
-    public BigDecimal getInspectionFeeAmount() {
-        return inspectionFee;
     }
 
     /** Total amount paid by buyer. */

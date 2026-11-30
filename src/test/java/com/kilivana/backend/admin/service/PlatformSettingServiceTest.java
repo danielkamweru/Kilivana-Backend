@@ -48,8 +48,9 @@ class PlatformSettingServiceTest {
 
         defaultSetting = PlatformSetting.builder()
                 .id(1L)
-                .transactionFee(new BigDecimal("3.00"))
-                .inspectionFee(new BigDecimal("50.00"))
+                .platformFeeValue(new BigDecimal("3.00"))
+                .platformFeeType("PERCENTAGE")
+                .platformFeeChargedTo("SELLER")
                 .payoutDelayDays(3)
                 .build();
 
@@ -67,8 +68,7 @@ class PlatformSettingServiceTest {
     @DisplayName("Get settings returns current values and preferences")
     void getSettingsReturnsCurrentValues() {
         PlatformSettingResponse response = settingService.getSettings();
-        assertEquals(new BigDecimal("3.00"), response.getTransactionFee());
-        assertEquals(new BigDecimal("50.00"), response.getInspectionFee());
+        assertEquals(new BigDecimal("3.00"), response.getPlatformFeeValue());
         assertEquals(3, response.getPayoutDelayDays());
         assertNotNull(response.getNotificationPreferences());
         assertFalse(response.getNotificationPreferences().get("ORDER_PLACED"));
@@ -79,15 +79,14 @@ class PlatformSettingServiceTest {
     @DisplayName("Update settings persists new values")
     void updateSettingsPersistsNewValues() {
         PlatformSettingRequest request = new PlatformSettingRequest();
-        request.setTransactionFee(new BigDecimal("5.00"));
-        request.setInspectionFee(new BigDecimal("75.00"));
+        request.setPlatformFeeValue(new BigDecimal("5.00"));
+        request.setPlatformFeeType("PERCENTAGE");
         request.setPayoutDelayDays(7);
         request.setNotificationPreferences(Map.of("ORDER_PLACED", true));
 
         PlatformSettingResponse response = settingService.updateSettings(request, 42L);
 
-        assertEquals(new BigDecimal("5.00"), response.getTransactionFee());
-        assertEquals(new BigDecimal("75.00"), response.getInspectionFee());
+        assertEquals(new BigDecimal("5.00"), response.getPlatformFeeValue());
         assertEquals(7, response.getPayoutDelayDays());
 
         ArgumentCaptor<PlatformSetting> captor = ArgumentCaptor.forClass(PlatformSetting.class);
@@ -99,8 +98,8 @@ class PlatformSettingServiceTest {
     @DisplayName("Update settings records audit log")
     void updateSettingsRecordsAuditLog() {
         PlatformSettingRequest request = new PlatformSettingRequest();
-        request.setTransactionFee(new BigDecimal("3.00"));
-        request.setInspectionFee(new BigDecimal("50.00"));
+        request.setPlatformFeeValue(new BigDecimal("3.00"));
+        request.setPlatformFeeType("PERCENTAGE");
         request.setPayoutDelayDays(3);
 
         settingService.updateSettings(request, 99L);
@@ -113,22 +112,22 @@ class PlatformSettingServiceTest {
     }
 
     @Test
-    @DisplayName("Reject negative inspection fee")
-    void rejectNegativeInspectionFee() {
+    @DisplayName("Reject negative platform fee")
+    void rejectNegativePlatformFee() {
         PlatformSettingRequest request = new PlatformSettingRequest();
-        request.setTransactionFee(new BigDecimal("3.00"));
-        request.setInspectionFee(new BigDecimal("-1.00"));
+        request.setPlatformFeeValue(new BigDecimal("-1.00"));
+        request.setPlatformFeeType("PERCENTAGE");
         request.setPayoutDelayDays(3);
 
         assertThrows(BadRequestException.class, () -> settingService.updateSettings(request, 1L));
     }
 
     @Test
-    @DisplayName("Reject invalid transaction fee")
-    void rejectInvalidTransactionFee() {
+    @DisplayName("Reject platform fee above the maximum")
+    void rejectPlatformFeeAboveMaximum() {
         PlatformSettingRequest request = new PlatformSettingRequest();
-        request.setTransactionFee(new BigDecimal("200.00"));
-        request.setInspectionFee(new BigDecimal("50.00"));
+        request.setPlatformFeeValue(new BigDecimal("200.00"));
+        request.setPlatformFeeType("PERCENTAGE");
         request.setPayoutDelayDays(3);
 
         assertThrows(BadRequestException.class, () -> settingService.updateSettings(request, 1L));
@@ -138,8 +137,8 @@ class PlatformSettingServiceTest {
     @DisplayName("Reject invalid payout delay")
     void rejectInvalidPayoutDelay() {
         PlatformSettingRequest request = new PlatformSettingRequest();
-        request.setTransactionFee(new BigDecimal("3.00"));
-        request.setInspectionFee(new BigDecimal("50.00"));
+        request.setPlatformFeeValue(new BigDecimal("3.00"));
+        request.setPlatformFeeType("PERCENTAGE");
         request.setPayoutDelayDays(-1);
 
         assertThrows(BadRequestException.class, () -> settingService.updateSettings(request, 1L));

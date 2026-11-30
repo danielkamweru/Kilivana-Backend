@@ -21,10 +21,6 @@ public class PlatformSettingRequest {
     @Pattern(regexp = "PERCENTAGE|FIXED", message = "platformFeeType must be PERCENTAGE or FIXED")
     private String platformFeeType;
 
-    @NotNull(message = "inspectionFee is required")
-    @DecimalMin(value = "0.0", message = "inspectionFee must be non-negative")
-    private BigDecimal inspectionFee;
-
     @NotNull(message = "payoutDelayDays is required")
     @Min(value = 0, message = "payoutDelayDays must be non-negative")
     private Integer payoutDelayDays;

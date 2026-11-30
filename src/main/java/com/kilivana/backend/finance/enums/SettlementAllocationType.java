@@ -17,9 +17,6 @@ public enum SettlementAllocationType {
     /** Transport fee paid to transport provider. */
     TRANSPORT_FEE,
 
-    /** Inspection fee paid to inspector/platform. */
-    INSPECTION_FEE,
-
     /** Platform commission from the sale. */
     PLATFORM_COMMISSION,
 

@@ -580,7 +580,6 @@ public class FinanceDtos {
         private BigDecimal grossAmount;
         private BigDecimal commissionAmount;
         private BigDecimal transportFeeAmount;
-        private BigDecimal inspectionFeeAmount;
         private BigDecimal platformRevenue;
         private BigDecimal sellerNetEarnings;
         private BigDecimal transportProviderPayable;
@@ -616,7 +615,6 @@ public class FinanceDtos {
                     .grossAmount(settlement.getGrossAmount())
                     .commissionAmount(settlement.getCommissionAmount())
                     .transportFeeAmount(settlement.getTransportFeeAmount())
-                    .inspectionFeeAmount(settlement.getInspectionFeeAmount())
                     .platformRevenue(settlement.getPlatformRevenue())
                     .sellerNetEarnings(settlement.getSellerNetEarnings())
                     .transportProviderPayable(settlement.getTransportProviderPayable())
