@@ -1,8 +1,6 @@
 package com.kilivana.backend.finance.controller;
 
-import com.kilivana.backend.admin.repository.UserRepository;
 import com.kilivana.backend.common.dto.ApiResponse;
-import com.kilivana.backend.common.enums.UserRole;
 import com.kilivana.backend.finance.dto.FinanceDtos;
 import com.kilivana.backend.finance.enums.PayoutMethod;
 import com.kilivana.backend.finance.service.SellerPayoutAccountService;
@@ -31,7 +29,6 @@ public class SellerFinanceController {
     private final SellerWalletService walletService;
     private final SellerPayoutAccountService payoutAccountService;
     private final SellerPayoutService payoutService;
-    private final UserRepository userRepository;
 
     // ==================== WALLET ====================
 
@@ -172,9 +169,6 @@ public class SellerFinanceController {
             @AuthenticationPrincipal Long userId) {
         FinanceDtos.SellerWalletResponse wallet = walletService.getWalletBySellerId(userId);
         boolean hasVerifiedAccount = false;
-        boolean farmer = userRepository.findById(userId)
-                .map(user -> user.getRole() == UserRole.FARMER)
-                .orElse(false);
         try {
             payoutAccountService.getDefaultAccount(userId);
             hasVerifiedAccount = true;
@@ -188,7 +182,6 @@ public class SellerFinanceController {
                 "max_withdrawal", 70000.00,
                 "has_verified_account", hasVerifiedAccount,
                 "can_withdraw", wallet.getAvailableBalance().compareTo(new BigDecimal("100")) >= 0
-                        && (farmer || hasVerifiedAccount)
         );
 
         return ResponseEntity.ok(ApiResponse.success(eligibility));
