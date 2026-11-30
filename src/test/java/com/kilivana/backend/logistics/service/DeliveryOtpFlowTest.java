@@ -16,6 +16,8 @@ import com.kilivana.backend.logistics.repository.ProofOfDeliveryRepository;
 import com.kilivana.backend.logistics.repository.TrackingEventRepository;
 import com.kilivana.backend.logistics.repository.DeliveryEventRepository;
 import com.kilivana.backend.logistics.repository.DeliveryTripRepository;
+import com.kilivana.backend.logistics.fulfilment.repository.SellerFulfilmentRepository;
+import com.kilivana.backend.finance.service.FulfilmentWalletService;
 import com.kilivana.backend.mail.DeliveryOtpNotifier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,6 +32,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -60,6 +63,8 @@ class DeliveryOtpFlowTest {
     @Mock private DriverProfileRepository driverProfileRepository;
     @Mock private DeliveryEventRepository deliveryEventRepository;
     @Mock private DeliveryTripRepository deliveryTripRepository;
+    @Mock private SellerFulfilmentRepository fulfilmentRepository;
+    @Mock private FulfilmentWalletService fulfilmentWalletService;
 
     private PasswordEncoder encoder;
     private LogisticsService service;
@@ -72,10 +77,12 @@ class DeliveryOtpFlowTest {
         service = new LogisticsService(logisticsJobRepository, trackingEventRepository,
                 proofOfDeliveryRepository, deliveryOtpNotifier, encoder,
                 orderRepository, orderEventRepository, userRepository, null, null,
-                orderItemRepository, driverProfileRepository, deliveryEventRepository, deliveryTripRepository);
+                orderItemRepository, driverProfileRepository, deliveryEventRepository, deliveryTripRepository,
+                fulfilmentRepository, fulfilmentWalletService);
         when(orderRepository.findById(any())).thenReturn(Optional.of(Order.builder()
                 .id(1L).subtotal(new BigDecimal("100.00")).total(new BigDecimal("100.00")).build()));
         when(logisticsJobRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(fulfilmentRepository.findByOrderId(any())).thenReturn(List.of());
     }
 
     private LogisticsJob liveJob(DeliveryStatus status) {

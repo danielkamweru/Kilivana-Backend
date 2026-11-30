@@ -211,6 +211,18 @@ public class SellerWalletService {
         SellerWallet wallet = walletRepository.findBySellerIdForUpdate(sellerId)
                 .orElseThrow(() -> new ResourceNotFoundException("SellerWallet for seller", sellerId));
 
+        // Serialize duplicate delivery callbacks on the wallet, then recheck
+        // the immutable release transaction before moving any balance.
+        if (sellerFulfilmentId != null) {
+            List<WalletTransaction> existing = transactionRepository.findByFulfilmentIdAndTypeAndStatus(
+                    sellerFulfilmentId, WalletTransactionType.PENDING_TO_AVAILABLE,
+                    WalletTransactionStatus.COMPLETED);
+            if (!existing.isEmpty()) {
+                log.info("Fulfilment {} was already released to available", sellerFulfilmentId);
+                return existing.get(0);
+            }
+        }
+
         if (wallet.getPendingBalance().compareTo(amount) < 0) {
             throw new BadRequestException("Insufficient pending balance to release: " + wallet.getPendingBalance() + " < " + amount);
         }

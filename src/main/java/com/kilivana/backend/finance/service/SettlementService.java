@@ -21,6 +21,10 @@ import com.kilivana.backend.finance.entity.SettlementAllocation;
 import com.kilivana.backend.finance.repository.DeliveryOtpVerificationRepository;
 import com.kilivana.backend.finance.repository.SettlementAllocationRepository;
 import com.kilivana.backend.finance.repository.SettlementRepository;
+import com.kilivana.backend.finance.service.FulfilmentWalletService;
+import com.kilivana.backend.logistics.fulfilment.entity.SellerFulfilment;
+import com.kilivana.backend.logistics.fulfilment.enums.FulfilmentStatus;
+import com.kilivana.backend.logistics.fulfilment.repository.SellerFulfilmentRepository;
 import com.kilivana.backend.logistics.fulfilment.entity.Shipment;
 import com.kilivana.backend.logistics.fulfilment.repository.ShipmentRepository;
 import com.kilivana.backend.logistics.service.LogisticsService;
@@ -52,6 +56,8 @@ public class SettlementService {
     private final SettlementRepository settlementRepository;
     private final SettlementAllocationRepository allocationRepository;
     private final DeliveryOtpVerificationRepository otpVerificationRepository;
+    private final SellerFulfilmentRepository fulfilmentRepository;
+    private final FulfilmentWalletService fulfilmentWalletService;
     private final ShipmentRepository shipmentRepository;
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
@@ -356,23 +362,37 @@ public class SettlementService {
         settlementRepository.save(settlement);
 
         try {
-            // Credit seller wallet (if applicable)
-            if (settlement.getSellerId() != null
-                    && settlement.getSellerNetEarnings() != null
-                    && settlement.getSellerNetEarnings().compareTo(BigDecimal.ZERO) > 0) {
+            // Get the order and its fulfilments
+            Order order = orderRepository.findByIdForUpdate(settlement.getOrderId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Order", settlement.getOrderId()));
 
-                walletService.releasePendingToAvailable(
-                        settlement.getSellerId(),
-                        null, // No specific fulfilment for shipment-based settlement
-                        settlement.getSellerNetEarnings(),
-                        actorId);
-
-                // Create wallet transaction reference in allocation
-                updateAllocationWalletTxn(settlement.getId(), SettlementAllocationType.SELLER_EARNINGS,
-                        settlement.getSellerId());
+            List<SellerFulfilment> fulfilments = new ArrayList<>();
+            if (settlement.getSellerId() != null) {
+                // Seller-specific settlement - find fulfilment for this seller
+                fulfilmentRepository.findByOrderIdAndSellerId(settlement.getOrderId(), settlement.getSellerId())
+                        .ifPresent(f -> fulfilments.add(f));
+            } else {
+                // Order-wide settlement - release all collected fulfilments
+                fulfilments.addAll(fulfilmentRepository.findByOrderId(settlement.getOrderId()));
             }
 
-            // Credit transport provider wallet (if applicable)
+            // Process each fulfilment through the fulfilment wallet service
+            // This ensures idempotency per fulfilment and correct balance movement
+            int releasedCount = 0;
+            BigDecimal totalReleased = BigDecimal.ZERO;
+
+            for (SellerFulfilment fulfilment : fulfilments) {
+                if (fulfilment.getStatus() == FulfilmentStatus.COLLECTED) {
+                    FulfilmentWalletService.SettlementResult result =
+                            fulfilmentWalletService.onFulfilmentDelivered(fulfilment.getId(), actorId);
+                    if (result.released()) {
+                        releasedCount++;
+                        totalReleased = totalReleased.add(result.amount());
+                    }
+                }
+            }
+
+            // Credit transport provider wallet (if applicable) - separate from fulfilments
             if (settlement.getTransportProviderId() != null
                     && settlement.getTransportProviderPayable() != null
                     && settlement.getTransportProviderPayable().compareTo(BigDecimal.ZERO) > 0) {
@@ -400,14 +420,13 @@ public class SettlementService {
                     "SETTLEMENT_PROCESSED",
                     "Settlement",
                     saved.getId(),
-                    String.format("seller_earnings=%s, transport_payable=%s, platform_revenue=%s",
-                            settlement.getSellerNetEarnings(),
+                    String.format("seller_fulfilments_released=%d, amount=%s, transport_payable=%s, platform_revenue=%s",
+                            releasedCount, totalReleased,
                             settlement.getTransportProviderPayable(),
                             settlement.getPlatformRevenue()));
 
-            log.info("Settlement {} processed successfully: seller={}, transport={}, platform={}",
-                    settlementId,
-                    settlement.getSellerNetEarnings(),
+            log.info("Settlement {} processed successfully: {} fulfilments released, total={}, transport={}, platform={}",
+                    settlementId, releasedCount, totalReleased,
                     settlement.getTransportProviderPayable(),
                     settlement.getPlatformRevenue());
 

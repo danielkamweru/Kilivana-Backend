@@ -26,27 +26,28 @@ public class FulfilmentWalletService {
     private final FinancialAuditLogService auditLogService;
 
     /**
-     * Called when a seller fulfilment status changes to COLLECTED (or DELIVERED).
+     * Called only after the delivery job has been OTP-confirmed.
      * Releases the seller's pending earnings for this fulfilment to available balance.
      *
      * @param fulfilmentId the fulfilment that was delivered/collected
      * @param actorId the user who triggered the status change (farmer, driver, admin)
      */
     @Transactional
-    public void onFulfilmentDelivered(Long fulfilmentId, Long actorId) {
+    public SettlementResult onFulfilmentDelivered(Long fulfilmentId, Long actorId) {
         SellerFulfilment fulfilment = fulfilmentRepository.findByIdForUpdate(fulfilmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("SellerFulfilment", fulfilmentId));
 
         // Only release if fulfilment is in a terminal delivered state
         if (fulfilment.getStatus() != FulfilmentStatus.COLLECTED) {
-            log.info("Fulfilment {} not in COLLECTED status ({}), skipping wallet release", fulfilmentId, fulfilment.getStatus());
-            return;
+            String message = "fulfilment is " + fulfilment.getStatus() + ", not COLLECTED";
+            log.info("Fulfilment {} {}, skipping wallet release", fulfilmentId, message);
+            return SettlementResult.skipped(message);
         }
 
         // Check if already released
         if (walletService.hasReleaseTransaction(fulfilmentId)) {
             log.info("Fulfilment {} already released to available", fulfilmentId);
-            return;
+            return SettlementResult.alreadyReleased();
         }
 
         // The amount to release is the seller's net earnings for this fulfilment
@@ -54,7 +55,7 @@ public class FulfilmentWalletService {
         BigDecimal amountToRelease = walletService.getPendingAmountForFulfilment(fulfilmentId);
         if (amountToRelease == null || amountToRelease.compareTo(BigDecimal.ZERO) <= 0) {
             log.warn("No pending amount to release for fulfilment {}", fulfilmentId);
-            return;
+            return SettlementResult.skipped("no pending sale credit");
         }
 
         walletService.releasePendingToAvailable(
@@ -72,6 +73,9 @@ public class FulfilmentWalletService {
                 String.format("seller_id=%d, amount=%s, status=%s",
                         fulfilment.getSellerId(), amountToRelease, fulfilment.getStatus())
         );
+        log.info("Wallet settlement released fulfilment {} for seller {}: amount={}",
+                fulfilmentId, fulfilment.getSellerId(), amountToRelease);
+        return SettlementResult.released(amountToRelease);
     }
 
     /**
@@ -119,6 +123,20 @@ public class FulfilmentWalletService {
                     log.error("Failed to release earnings for fulfilment {}: {}", f.getId(), e.getMessage());
                 }
             }
+        }
+    }
+
+    public record SettlementResult(boolean released, boolean alreadyReleased, BigDecimal amount, String message) {
+        public static SettlementResult released(BigDecimal amount) {
+            return new SettlementResult(true, false, amount, "released");
+        }
+
+        public static SettlementResult alreadyReleasedResult() {
+            return new SettlementResult(false, true, BigDecimal.ZERO, "already released");
+        }
+
+        public static SettlementResult skipped(String message) {
+            return new SettlementResult(false, false, BigDecimal.ZERO, message);
         }
     }
 }
