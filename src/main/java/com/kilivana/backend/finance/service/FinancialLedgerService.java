@@ -372,8 +372,18 @@ public class FinancialLedgerService {
 
     @Transactional(readOnly = true)
     public BigDecimal getPlatformCommissionRevenue(LocalDateTime from, LocalDateTime to) {
-        BigDecimal credits = journalEntryRepository.sumCreditsByAccountTypeAndDateRange(LedgerAccountType.PLATFORM_COMMISSION_REVENUE, from, to);
-        BigDecimal debits = journalEntryRepository.sumDebitsByAccountTypeAndDateRange(LedgerAccountType.PLATFORM_COMMISSION_REVENUE, from, to);
+        return getRevenueForAccountType(LedgerAccountType.PLATFORM_COMMISSION_REVENUE, from, to);
+    }
+
+    @Transactional(readOnly = true)
+    public BigDecimal getPlatformRevenue(LocalDateTime from, LocalDateTime to) {
+        return getRevenueForAccountType(LedgerAccountType.PLATFORM_COMMISSION_REVENUE, from, to)
+                .add(getRevenueForAccountType(LedgerAccountType.OTHER_PLATFORM_REVENUE, from, to));
+    }
+
+    private BigDecimal getRevenueForAccountType(LedgerAccountType accountType, LocalDateTime from, LocalDateTime to) {
+        BigDecimal credits = journalEntryRepository.sumCreditsByAccountTypeAndDateRange(accountType, from, to);
+        BigDecimal debits = journalEntryRepository.sumDebitsByAccountTypeAndDateRange(accountType, from, to);
         BigDecimal revenue = credits == null ? BigDecimal.ZERO : credits;
         revenue = revenue.subtract(debits == null ? BigDecimal.ZERO : debits);
         return revenue;

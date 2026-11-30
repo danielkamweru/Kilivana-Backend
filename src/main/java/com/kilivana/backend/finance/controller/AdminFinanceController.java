@@ -49,8 +49,7 @@ public class AdminFinanceController {
     @GetMapping("/dashboard")
     @PreAuthorize("@resourceAuthorization.admin()")
     public ResponseEntity<ApiResponse<FinanceDtos.AdminFinanceDashboardResponse>> getDashboard() {
-        // Platform revenue = commission revenue
-        BigDecimal platformRevenue = ledgerService.getPlatformCommissionRevenue(
+        BigDecimal platformRevenue = ledgerService.getPlatformRevenue(
                 LocalDateTime.now().minusMonths(1), LocalDateTime.now());
 
         // Gross order volume = total successful payments in period
@@ -315,7 +314,7 @@ public class AdminFinanceController {
                 .map(FinanceDtos.RefundTransactionResponse::getAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        BigDecimal platformRevenue = ledgerService.getPlatformCommissionRevenue(from, to);
+        BigDecimal platformRevenue = ledgerService.getPlatformRevenue(from, to);
 
         Map<String, Object> summary = Map.of(
                 "period", Map.of("from", from, "to", to),
