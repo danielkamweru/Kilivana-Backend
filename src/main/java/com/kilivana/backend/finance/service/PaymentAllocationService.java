@@ -55,8 +55,9 @@ public class PaymentAllocationService {
         Payment payment = paymentRepository.findById(paymentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
 
-        if (payment.getStatus() != PaymentStatus.PAID) {
-            throw new BadRequestException("Payment " + paymentId + " is not in PAID status: " + payment.getStatus());
+        if (!isSuccessfulForAllocation(payment.getStatus())) {
+            throw new BadRequestException("Payment " + paymentId
+                    + " does not have a successful status: " + payment.getStatus());
         }
 
         // Check if already allocated
@@ -239,7 +240,7 @@ public class PaymentAllocationService {
     }
 
     /**
-     * Idempotent recovery method to retry wallet allocation for a PAID payment.
+     * Idempotent recovery method to retry wallet allocation for a successful payment.
      * Can be safely called multiple times - will skip already-allocated fulfilments.
      * Returns true if allocation was performed (or already complete), false if payment
      * cannot be allocated (e.g., not PAID, no order, no fulfilments).
@@ -249,8 +250,8 @@ public class PaymentAllocationService {
         Payment payment = paymentRepository.findById(paymentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
 
-        if (payment.getStatus() != PaymentStatus.PAID) {
-            log.info("Payment {} not in PAID status ({}), skipping recovery allocation",
+        if (!isSuccessfulForAllocation(payment.getStatus())) {
+            log.info("Payment {} is not successful ({}), skipping recovery allocation",
                     paymentId, payment.getStatus());
             return false;
         }
@@ -286,13 +287,14 @@ public class PaymentAllocationService {
     }
 
     /**
-     * Finds all PAID payments that have missing wallet allocations.
+     * Finds all successful payments that have missing wallet allocations.
      * Useful for batch recovery operations.
      */
     @Transactional(readOnly = true)
     public List<Long> findPaymentsWithMissingAllocations() {
-        List<Payment> paidPayments = paymentRepository.findByStatus(PaymentStatus.PAID);
-        return paidPayments.stream()
+        List<Payment> successfulPayments = paymentRepository.findByStatusIn(List.of(
+                PaymentStatus.PAID, PaymentStatus.HELD, PaymentStatus.SETTLED));
+        return successfulPayments.stream()
                 .filter(p -> p.getOrderId() != null)
                 .filter(p -> {
                     List<SellerFulfilment> fulfilments = fulfilmentRepository.findByOrderId(p.getOrderId());
@@ -303,5 +305,11 @@ public class PaymentAllocationService {
                 })
                 .map(Payment::getId)
                 .toList();
+    }
+
+    private static boolean isSuccessfulForAllocation(PaymentStatus status) {
+        return status == PaymentStatus.PAID
+                || status == PaymentStatus.HELD
+                || status == PaymentStatus.SETTLED;
     }
 }

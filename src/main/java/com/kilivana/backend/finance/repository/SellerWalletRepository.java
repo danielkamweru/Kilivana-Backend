@@ -47,4 +47,10 @@ public interface SellerWalletRepository extends JpaRepository<SellerWallet, Long
 
     @Query("SELECT SUM(w.totalPaid) FROM SellerWallet w WHERE w.sellerType = :type")
     BigDecimal sumTotalPaidByType(@Param("type") UserRole type);
+
+    @Query("SELECT COALESCE(SUM(w.pendingBalance + w.availableBalance + w.processingBalance), 0) FROM SellerWallet w")
+    BigDecimal sumTotalBalance();
+
+    @Query("SELECT COALESCE(SUM(w.totalPaid), 0) FROM SellerWallet w")
+    BigDecimal sumTotalPaid();
 }

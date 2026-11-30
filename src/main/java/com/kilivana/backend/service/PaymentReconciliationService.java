@@ -106,7 +106,7 @@ public class PaymentReconciliationService {
     }
 
     /**
-     * Recovers wallet allocations for PAID payments that were confirmed but
+     * Recovers wallet allocations for successful payments that were confirmed but
      * failed to allocate seller credits. Runs every 15 minutes.
      *
      * <p>This handles cases where the Daraja callback succeeded and marked
@@ -114,14 +114,15 @@ public class PaymentReconciliationService {
      * {@link DarajaCallbackService#allocateAfterCommit}) threw an exception
      * that was caught and logged without retry.
      */
-    @Scheduled(fixedDelay = 900_000, initialDelay = 300_000) // Every 15 min, start after 5 min
+    @Scheduled(fixedDelay = 900_000, initialDelay = 60_000) // Every 15 min, start after 1 min
     public void recoverMissingAllocations() {
         List<Long> paymentIds = paymentAllocationService.findPaymentsWithMissingAllocations();
         if (paymentIds.isEmpty()) {
+            log.info("Recovery: no successful payments have missing wallet allocations");
             return;
         }
 
-        log.info("Recovery: found {} PAID payment(s) with missing wallet allocations", paymentIds.size());
+        log.info("Recovery: found {} successful payment(s) with missing wallet allocations", paymentIds.size());
 
         for (Long paymentId : paymentIds) {
             try {

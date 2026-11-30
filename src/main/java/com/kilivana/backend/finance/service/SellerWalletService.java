@@ -626,4 +626,16 @@ public class SellerWalletService {
                 })
                 .toList();
     }
+
+    /** Total current seller liability across every wallet. */
+    @Transactional(readOnly = true)
+    public BigDecimal getTotalSellerPayables() {
+        return walletRepository.sumTotalBalance();
+    }
+
+    /** Total successfully paid-out amount across every wallet. */
+    @Transactional(readOnly = true)
+    public BigDecimal getTotalPaidOut() {
+        return walletRepository.sumTotalPaid();
+    }
 }

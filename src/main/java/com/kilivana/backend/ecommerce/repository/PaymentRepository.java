@@ -18,6 +18,10 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     List<Payment> findByStatus(PaymentStatus status);
 
+    /** Successful payments remain eligible for wallet-allocation recovery even
+     * after an order advances from PAID through HELD to SETTLED. */
+    List<Payment> findByStatusIn(List<PaymentStatus> statuses);
+
     /** Finds a payment by the Daraja CheckoutRequestID (primary key for callback reconciliation). */
     Optional<Payment> findByCheckoutRequestId(String checkoutRequestId);
 
