@@ -40,9 +40,14 @@ public interface DeliveryOtpVerificationRepository extends JpaRepository<Deliver
 
     Optional<DeliveryOtpVerification> findByLogisticsJobId(Long logisticsJobId);
 
+    Optional<DeliveryOtpVerification> findByLogisticsJobIdAndDriverId(Long logisticsJobId, Long driverId);
+
     @Query(value = "SELECT * FROM delivery_otp_verifications WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<DeliveryOtpVerification> findByIdForUpdate(@Param("id") Long id);
 
     @Query(value = "SELECT * FROM delivery_otp_verifications WHERE shipment_id = :shipmentId FOR UPDATE", nativeQuery = true)
     Optional<DeliveryOtpVerification> findByShipmentIdForUpdate(@Param("shipmentId") Long shipmentId);
+
+    @Query(value = "SELECT * FROM delivery_otp_verifications WHERE logistics_job_id = :logisticsJobId FOR UPDATE", nativeQuery = true)
+    Optional<DeliveryOtpVerification> findByLogisticsJobIdForUpdate(@Param("logisticsJobId") Long logisticsJobId);
 }

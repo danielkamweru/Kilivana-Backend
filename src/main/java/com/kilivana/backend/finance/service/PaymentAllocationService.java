@@ -13,8 +13,8 @@ import com.kilivana.backend.ecommerce.repository.PaymentRepository;
 import com.kilivana.backend.logistics.fulfilment.entity.SellerFulfilment;
 import com.kilivana.backend.logistics.fulfilment.enums.FulfilmentStatus;
 import com.kilivana.backend.logistics.fulfilment.repository.SellerFulfilmentRepository;
-import com.kilivana.backend.logistics.fulfilment.entity.Shipment;
-import com.kilivana.backend.logistics.fulfilment.repository.ShipmentRepository;
+import com.kilivana.backend.logistics.entity.LogisticsJob;
+import com.kilivana.backend.logistics.repository.LogisticsJobRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -40,7 +40,7 @@ public class PaymentAllocationService {
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
     private final SellerFulfilmentRepository fulfilmentRepository;
-    private final ShipmentRepository shipmentRepository;
+    private final LogisticsJobRepository logisticsJobRepository;
     private final SellerWalletService walletService;
     private final FinancialLedgerService ledgerService;
     private final PlatformSettingService platformSettingService;
@@ -108,11 +108,6 @@ public class PaymentAllocationService {
         Map<Long, SellerFulfilment> fulfilmentBySeller = fulfilments.stream()
                 .collect(Collectors.toMap(SellerFulfilment::getSellerId, f -> f));
 
-        // Get shipments for this order (for settlement tracking)
-        List<Shipment> shipments = shipmentRepository.findByOrderId(order.getId());
-        Map<Long, Shipment> shipmentByFulfilment = shipments.stream()
-                .collect(Collectors.toMap(Shipment::getOrderId, s -> s)); // Simplified - need proper mapping
-
         // Delivery is a platform charge. It is not seller earnings and is
         // recognized immediately once the buyer payment is confirmed.
         BigDecimal deliveryFee = order.getDeliveryFee();
@@ -178,23 +173,23 @@ public class PaymentAllocationService {
                     description
             );
 
-            // Create or update settlement record for this fulfilment's shipment
-            // Find the shipment associated with this fulfilment
-            Shipment shipment = shipmentRepository.findByOrderId(order.getId()).stream()
-                    .filter(s -> s.getDriverId() != null) // Has assigned driver
+            // Create or update settlement record for this fulfilment's logistics job
+            // Find the logistics job associated with this seller's order
+            LogisticsJob logisticsJob = logisticsJobRepository.findByOrderIdAndSellerId(order.getId(), sellerId).stream()
+                    .filter(j -> j.getDriverId() != null) // Has assigned driver
                     .findFirst()
                     .orElse(null);
 
-            if (shipment != null) {
+            if (logisticsJob != null) {
                 try {
-                    settlementService.createPendingSettlement(
-                            shipment.getId(),
+                    settlementService.createPendingSettlementForLogisticsJob(
+                            logisticsJob.getId(),
                             payment.getId(),
                             order.getBuyerId()
                     );
-                    log.info("Created pending settlement for shipment {} order {}", shipment.getId(), order.getId());
+                    log.info("Created pending settlement for logistics job {} order {}", logisticsJob.getId(), order.getId());
                 } catch (Exception e) {
-                    log.warn("Failed to create settlement for shipment {}: {}", shipment.getId(), e.getMessage());
+                    log.warn("Failed to create settlement for logistics job {}: {}", logisticsJob.getId(), e.getMessage());
                     // Don't fail allocation - settlement can be created later
                 }
             }

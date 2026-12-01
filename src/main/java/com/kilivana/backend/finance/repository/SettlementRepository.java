@@ -17,6 +17,8 @@ public interface SettlementRepository extends JpaRepository<Settlement, Long> {
 
     Optional<Settlement> findByShipmentId(Long shipmentId);
 
+    Optional<Settlement> findByLogisticsJobId(Long logisticsJobId);
+
     Optional<Settlement> findBySettlementReference(String reference);
 
     List<Settlement> findByOrderId(Long orderId);
@@ -64,4 +66,7 @@ public interface SettlementRepository extends JpaRepository<Settlement, Long> {
 
     @Query(value = "SELECT * FROM settlements WHERE shipment_id = :shipmentId FOR UPDATE", nativeQuery = true)
     Optional<Settlement> findByShipmentIdForUpdate(@Param("shipmentId") Long shipmentId);
+
+    @Query(value = "SELECT * FROM settlements WHERE logistics_job_id = :logisticsJobId FOR UPDATE", nativeQuery = true)
+    Optional<Settlement> findByLogisticsJobIdForUpdate(@Param("logisticsJobId") Long logisticsJobId);
 }

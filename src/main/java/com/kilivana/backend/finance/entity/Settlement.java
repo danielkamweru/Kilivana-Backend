@@ -43,9 +43,13 @@ public class Settlement {
     @Column(nullable = false, updatable = false, unique = true)
     private UUID uuid;
 
-    /** The shipment this settlement belongs to. */
-    @Column(name = "shipment_id", nullable = false, unique = true)
+    /** The shipment this settlement belongs to (legacy). */
+    @Column(name = "shipment_id", unique = true)
     private Long shipmentId;
+
+    /** The logistics job this settlement belongs to (preferred). */
+    @Column(name = "logistics_job_id", unique = true)
+    private Long logisticsJobId;
 
     /** The parent order. */
     @Column(name = "order_id", nullable = false)
@@ -59,7 +63,7 @@ public class Settlement {
     @Column(name = "buyer_id")
     private Long buyerId;
 
-    /** The driver assigned to the shipment. */
+    /** The driver assigned to the shipment/job. */
     @Column(name = "driver_id")
     private Long driverId;
 
