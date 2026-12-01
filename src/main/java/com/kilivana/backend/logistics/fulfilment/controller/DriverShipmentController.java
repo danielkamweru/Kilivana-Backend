@@ -15,6 +15,7 @@ import com.kilivana.backend.logistics.fulfilment.enums.FulfilmentStatus;
 import com.kilivana.backend.logistics.fulfilment.enums.ShipmentStatus;
 import com.kilivana.backend.logistics.fulfilment.enums.StopStatus;
 import com.kilivana.backend.logistics.fulfilment.enums.StopType;
+import com.kilivana.backend.logistics.fulfilment.entity.SellerFulfilment;
 import com.kilivana.backend.logistics.fulfilment.repository.ShipmentRepository;
 import com.kilivana.backend.logistics.fulfilment.repository.ShipmentStopRepository;
 import com.kilivana.backend.logistics.fulfilment.service.SellerFulfilmentService;
