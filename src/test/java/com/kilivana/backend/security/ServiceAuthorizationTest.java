@@ -81,7 +81,9 @@ class ServiceAuthorizationTest {
         @Bean org.springframework.security.crypto.password.PasswordEncoder encoder() { return mock(org.springframework.security.crypto.password.PasswordEncoder.class); }
         @Bean com.kilivana.backend.common.service.UserReferenceCodeGenerator references() { return mock(com.kilivana.backend.common.service.UserReferenceCodeGenerator.class); }
         @Bean SellerFulfilmentService fulfilmentService() { return mock(SellerFulfilmentService.class); }
-        @Bean com.kilivana.backend.logistics.fulfilment.service.ShipmentService shipmentService() { return mock(com.kilivana.backend.logistics.fulfilment.service.ShipmentService.class); }
+        @Bean com.kilivana.backend.logistics.fulfilment.repository.SellerFulfilmentRepository fulfilmentRepository() { return mock(com.kilivana.backend.logistics.fulfilment.repository.SellerFulfilmentRepository.class); }
+        @Bean com.kilivana.backend.finance.service.FulfilmentWalletService fulfilmentWalletService() { return mock(com.kilivana.backend.finance.service.FulfilmentWalletService.class); }
+        @Bean com.kilivana.backend.finance.service.SettlementService settlementService() { return mock(com.kilivana.backend.finance.service.SettlementService.class); }
     }
     @Autowired UserRepository users;
     @Autowired InspectionRepository inspections;

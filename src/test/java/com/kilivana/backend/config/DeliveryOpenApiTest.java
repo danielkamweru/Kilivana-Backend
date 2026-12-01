@@ -16,6 +16,7 @@ import com.kilivana.backend.logistics.controller.PickupStationController;
 import com.kilivana.backend.logistics.controller.SellerDeliveryController;
 import com.kilivana.backend.logistics.controller.TripsController;
 import com.kilivana.backend.logistics.service.DeliveryDispatchService;
+import com.kilivana.backend.logistics.service.DeliveryProofPhotoService;
 import com.kilivana.backend.logistics.service.DriverLocationService;
 import com.kilivana.backend.logistics.service.LogisticsService;
 import com.kilivana.backend.logistics.service.PickupStationService;
@@ -70,6 +71,7 @@ class DeliveryOpenApiTest {
     @MockBean private PickupStationService pickupStationService;
     @MockBean private SupplierWarehouseService supplierWarehouseService;
     @MockBean private DriverLocationService driverLocationService;
+    @MockBean private DeliveryProofPhotoService deliveryProofPhotoService;
     @MockBean private TrackingAuthorizationService trackingAuthorizationService;
 
     @Test
@@ -88,6 +90,8 @@ class DeliveryOpenApiTest {
                 .andExpect(jsonPath("$.paths['/api/v1/trips/{tripId}/location'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/trips/{tripId}/proof'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/buyer/orders/{orderId}/delivery'].get").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/seller/orders/{orderId}/deliveries'].get").exists());
+                .andExpect(jsonPath("$.paths['/api/v1/seller/orders/{orderId}/deliveries'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/admin/logistics/shipments'].get").doesNotExist())
+                .andExpect(jsonPath("$.paths['/api/v1/driver/shipments'].get").doesNotExist());
     }
 }
