@@ -22,6 +22,7 @@ import com.kilivana.backend.ecommerce.entity.OrderEvent;
 import com.kilivana.backend.ecommerce.repository.OrderEventRepository;
 import com.kilivana.backend.ecommerce.repository.OrderItemRepository;
 import com.kilivana.backend.ecommerce.repository.OrderRepository;
+import com.kilivana.backend.finance.service.SettlementService;
 import com.kilivana.backend.finance.service.FulfilmentWalletService;
 import com.kilivana.backend.logistics.entity.DeliveryEvent;
 import com.kilivana.backend.logistics.entity.DeliveryTrip;
@@ -94,6 +95,7 @@ public class LogisticsService {
     private final DeliveryTripRepository deliveryTripRepository;
     private final SellerFulfilmentRepository fulfilmentRepository;
     private final FulfilmentWalletService fulfilmentWalletService;
+    private final SettlementService settlementService;
 
     private static final SecureRandom OTP_RANDOM = new SecureRandom();
     private static final int OTP_LENGTH = 6;
@@ -812,6 +814,15 @@ public class LogisticsService {
                 "DELIVERY_COMPLETED", currentActorId(),
                 com.kilivana.backend.security.CurrentUser.getRole(), null, null);
         DeliverySettlementOutcome settlement = settleDeliveredJob(job, currentActorId());
+
+        // Also process financial settlement via SettlementService for transport provider & platform revenue
+        try {
+            settlementService.processSettlementForLogisticsJob(job.getId());
+        } catch (Exception e) {
+            log.warn("Failed to process financial settlement for logistics job {}: {}", job.getId(), e.getMessage());
+            // Don't fail the delivery - settlement can be retried
+        }
+
         savedProof.setDeliveryStatus(DeliveryStatus.DELIVERED.wire());
         savedProof.setSettlementTriggered(settlement.releasedCount() > 0);
         savedProof.setSettlementResult(settlement.message());

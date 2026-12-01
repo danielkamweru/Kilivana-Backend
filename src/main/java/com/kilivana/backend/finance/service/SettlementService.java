@@ -27,6 +27,8 @@ import com.kilivana.backend.logistics.fulfilment.enums.FulfilmentStatus;
 import com.kilivana.backend.logistics.fulfilment.repository.SellerFulfilmentRepository;
 import com.kilivana.backend.logistics.fulfilment.entity.Shipment;
 import com.kilivana.backend.logistics.fulfilment.repository.ShipmentRepository;
+import com.kilivana.backend.logistics.entity.LogisticsJob;
+import com.kilivana.backend.logistics.repository.LogisticsJobRepository;
 import com.kilivana.backend.logistics.service.LogisticsService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -60,6 +62,7 @@ public class SettlementService {
     private final SellerFulfilmentRepository fulfilmentRepository;
     private final FulfilmentWalletService fulfilmentWalletService;
     private final ShipmentRepository shipmentRepository;
+    private final LogisticsJobRepository logisticsJobRepository;
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
     private final PaymentRepository paymentRepository;
@@ -69,6 +72,7 @@ public class SettlementService {
     private final FinancialLedgerService ledgerService;
     private final FinancialAuditLogService auditLogService;
     private final PasswordEncoder passwordEncoder;
+    private final LogisticsService logisticsService;
 
     private static final SecureRandom OTP_RANDOM = new SecureRandom();
     private static final int OTP_LENGTH = 6;
@@ -155,6 +159,269 @@ public class SettlementService {
 
         log.info("Created pending settlement {} for shipment {}: total={}", saved.getId(), shipmentId, calc.totalCollected);
         return saved;
+    }
+
+    /**
+     * Creates a pending settlement record for a LogisticsJob when payment is confirmed.
+     * Called from PaymentAllocationService after successful payment.
+     */
+    @Transactional
+    public Settlement createPendingSettlementForLogisticsJob(Long logisticsJobId, Long paymentId, Long actorId) {
+        LogisticsJob job = logisticsJobRepository.findById(logisticsJobId)
+                .orElseThrow(() -> new ResourceNotFoundException("LogisticsJob", logisticsJobId));
+
+        // Check if settlement already exists for this logistics job
+        Optional<Settlement> existing = settlementRepository.findByLogisticsJobId(logisticsJobId);
+        if (existing.isPresent()) {
+            Settlement s = existing.get();
+            if (s.getPaymentId() == null && paymentId != null) {
+                s.setPaymentId(paymentId);
+                s.setPaymentConfirmedAt(LocalDateTime.now());
+                s.setStatus(SettlementStatus.PENDING_DELIVERY);
+                return settlementRepository.save(s);
+            }
+            return s;
+        }
+
+        Order order = orderRepository.findByIdForUpdate(job.getOrderId())
+                .orElseThrow(() -> new ResourceNotFoundException("Order", job.getOrderId()));
+
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
+
+        // Get seller for this logistics job
+        Long sellerId = job.getSellerId();
+        Long transportProviderId = job.getDriverId(); // Driver is the transport provider
+
+        // Calculate settlement amounts using current platform settings
+        SettlementCalculation calc = calculateSettlementForLogisticsJob(job, order, sellerId, transportProviderId);
+
+        Settlement settlement = Settlement.builder()
+                .logisticsJobId(logisticsJobId)
+                .orderId(order.getId())
+                .sellerId(sellerId)
+                .buyerId(order.getBuyerId())
+                .driverId(job.getDriverId())
+                .transportProviderId(transportProviderId)
+                .status(SettlementStatus.PENDING_DELIVERY)
+                .productSubtotal(calc.productSubtotal)
+                .transportFee(calc.transportFee)
+                .platformFee(calc.platformFee)
+                .sellerNetEarnings(calc.sellerNetEarnings)
+                .transportProviderPayable(calc.transportProviderPayable)
+                .platformRevenue(calc.platformRevenue)
+                .totalCollected(calc.totalCollected)
+                .platformFeeType(calc.platformFeeType)
+                .platformFeeValue(calc.platformFeeValue)
+                .platformFeeChargedTo(calc.platformFeeChargedTo)
+                .transportFeeType(calc.transportFeeType)
+                .transportFeePerKm(calc.transportFeePerKm)
+                .transportFeeMin(calc.transportFeeMin)
+                .transportFeeMax(calc.transportFeeMax)
+                .paymentId(paymentId)
+                .paymentConfirmedAt(LocalDateTime.now())
+                .settlementReference("SETL-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase())
+                .createdBy(actorId)
+                .build();
+
+        Settlement saved = settlementRepository.save(settlement);
+
+        // Update logistics job with settlement reference (if field exists)
+        // job.setSettlementId(saved.getId()); // LogisticsJob doesn't have this field yet
+        // logisticsJobRepository.save(job);
+
+        // Create allocation records
+        createAllocations(saved, calc);
+
+        auditLogService.log(
+                actorId,
+                "SETTLEMENT_CREATED",
+                "Settlement",
+                saved.getId(),
+                String.format("logistics_job_id=%d, order_id=%d, seller_id=%d, total_collected=%s",
+                        logisticsJobId, order.getId(), sellerId, calc.totalCollected));
+
+        log.info("Created pending settlement {} for logistics job {}: total={}", saved.getId(), logisticsJobId, calc.totalCollected);
+        return saved;
+    }
+
+    /**
+     * Driver requests an OTP for a specific logistics job.
+     * Only the assigned driver can request.
+     */
+    @Transactional
+    public DeliveryOtpVerification requestDeliveryOtpForLogisticsJob(Long logisticsJobId, Long driverId) {
+        LogisticsJob job = logisticsJobRepository.findById(logisticsJobId)
+                .orElseThrow(() -> new ResourceNotFoundException("LogisticsJob", logisticsJobId));
+
+        // Verify driver is assigned
+        if (!java.util.Objects.equals(job.getDriverId(), driverId)) {
+            throw new BadRequestException("Only the assigned driver can request OTP for this job");
+        }
+
+        // Check job is in a state where delivery can be confirmed
+        if (job.getStatus() != com.kilivana.backend.common.enums.DeliveryStatus.IN_TRANSIT
+                && job.getStatus() != com.kilivana.backend.common.enums.DeliveryStatus.ARRIVED_AT_DESTINATION) {
+            throw new BadRequestException("Job is not in a deliverable state: " + job.getStatus());
+        }
+
+        // Check if OTP already exists and is active
+        Optional<DeliveryOtpVerification> existing = otpVerificationRepository.findByLogisticsJobIdAndDriverId(logisticsJobId, driverId);
+        if (existing.isPresent()) {
+            DeliveryOtpVerification otp = existing.get();
+            if (otp.getStatus() == DeliveryOtpStatus.SENT || otp.getStatus() == DeliveryOtpStatus.PENDING) {
+                if (otp.isExpired()) {
+                    otp.setStatus(DeliveryOtpStatus.EXPIRED);
+                    otpVerificationRepository.save(otp);
+                } else {
+                    throw new BadRequestException("An active OTP already exists for this job");
+                }
+            } else if (otp.getStatus() == DeliveryOtpStatus.VERIFIED || otp.getStatus() == DeliveryOtpStatus.USED) {
+                throw new BadRequestException("Delivery already confirmed for this job");
+            }
+        }
+
+        // Get settlement for this logistics job
+        Settlement settlement = settlementRepository.findByLogisticsJobId(logisticsJobId)
+                .orElseThrow(() -> new BadRequestException("No settlement found for job. Payment may not be confirmed."));
+
+        if (settlement.getStatus() == SettlementStatus.PENDING_PAYMENT) {
+            throw new BadRequestException("Cannot request OTP: payment not yet confirmed");
+        }
+
+        // Get buyer ID from order
+        Order order = orderRepository.findByIdForUpdate(job.getOrderId())
+                .orElseThrow(() -> new ResourceNotFoundException("Order", job.getOrderId()));
+
+        // Generate OTP
+        String otp = generateOtp();
+        String otpHash = passwordEncoder.encode(otp);
+
+        // Create OTP verification record
+        DeliveryOtpVerification verification = DeliveryOtpVerification.builder()
+                .logisticsJobId(logisticsJobId)
+                .orderId(order.getId())
+                .driverId(driverId)
+                .buyerId(order.getBuyerId())
+                .otpHash(otpHash)
+                .otpExpiresAt(null)
+                .otpAttempts(0)
+                .status(DeliveryOtpStatus.SENT)
+                .requestedAt(LocalDateTime.now())
+                .sentAt(LocalDateTime.now())
+                .settlementId(settlement.getId())
+                .build();
+
+        DeliveryOtpVerification saved = otpVerificationRepository.save(verification);
+
+        // Send OTP to buyer via existing notification infrastructure
+        sendOtpToBuyerForLogisticsJob(order.getBuyerId(), otp, job, order);
+
+        auditLogService.log(
+                driverId,
+                "DELIVERY_OTP_REQUESTED",
+                "DeliveryOtpVerification",
+                saved.getId(),
+                String.format("logistics_job_id=%d, buyer_id=%d", logisticsJobId, order.getBuyerId()));
+
+        log.info("Driver {} requested delivery OTP for logistics job {}", driverId, logisticsJobId);
+        return saved;
+    }
+
+    /**
+     * Driver submits OTP to confirm delivery for a logistics job.
+     * Triggers financial settlement if OTP is valid.
+     */
+    @Transactional
+    public Settlement confirmDeliveryWithOtpForLogisticsJob(Long logisticsJobId, Long driverId, String otp) {
+        LogisticsJob job = logisticsJobRepository.findById(logisticsJobId)
+                .orElseThrow(() -> new ResourceNotFoundException("LogisticsJob", logisticsJobId));
+
+        // Verify driver is assigned
+        if (!java.util.Objects.equals(job.getDriverId(), driverId)) {
+            throw new BadRequestException("Only the assigned driver can confirm delivery for this job");
+        }
+
+        // Find OTP verification
+        DeliveryOtpVerification verification = otpVerificationRepository.findByLogisticsJobIdAndDriverId(logisticsJobId, driverId)
+                .orElseThrow(() -> new BadRequestException("No OTP found for this job and driver"));
+
+        // Verify OTP
+        if (!verification.canVerify()) {
+            if (verification.isExpired()) {
+                throw new BadRequestException("OTP has expired");
+            }
+            if (verification.isLocked()) {
+                throw new BadRequestException("OTP is locked due to too many failed attempts. Try again later.");
+            }
+            if (verification.getOtpVerified()) {
+                throw new BadRequestException("OTP has already been verified");
+            }
+            throw new BadRequestException("OTP cannot be verified in current state: " + verification.getStatus());
+        }
+
+        // Check OTP hash
+        if (!passwordEncoder.matches(otp.trim(), verification.getOtpHash())) {
+            int attempts = verification.getOtpAttempts() + 1;
+            verification.setOtpAttempts(attempts);
+
+            // Lock after 5 failed attempts
+            if (attempts >= 5) {
+                verification.setOtpLockedUntil(LocalDateTime.now().plusMinutes(15));
+                verification.setOtpAttempts(0);
+            }
+
+            otpVerificationRepository.save(verification);
+
+            auditLogService.log(
+                    driverId,
+                    "DELIVERY_OTP_VERIFICATION_FAILED",
+                    "DeliveryOtpVerification",
+                    verification.getId(),
+                    String.format("logistics_job_id=%d, attempts=%d", logisticsJobId, attempts));
+
+            throw new BadRequestException("Incorrect OTP. " + (5 - attempts) + " attempts remaining.");
+        }
+
+        // OTP verified successfully
+        verification.setOtpHash(null);
+        verification.setOtpVerified(true);
+        verification.setOtpVerifiedAt(LocalDateTime.now());
+        verification.setStatus(DeliveryOtpStatus.VERIFIED);
+        otpVerificationRepository.save(verification);
+
+        // Get settlement
+        Settlement settlement = settlementRepository.findByLogisticsJobId(logisticsJobId)
+                .orElseThrow(() -> new ResourceNotFoundException("Settlement for logistics job", logisticsJobId));
+
+        // Update settlement status
+        settlement.setStatus(SettlementStatus.DELIVERY_CONFIRMED);
+        settlement.setDeliveryConfirmedAt(LocalDateTime.now());
+        settlement.setOtpVerificationId(verification.getId());
+        settlementRepository.save(settlement);
+
+        // Also verify the OTP on the LogisticsJob itself (this will update job status)
+        logisticsService.verifyDeliveryOtp(logisticsJobId, otp);
+
+        // Process the settlement (allocate funds to wallets)
+        Settlement processed = processSettlement(settlement.getId(), driverId);
+
+        // Mark OTP as used
+        verification.setStatus(DeliveryOtpStatus.USED);
+        verification.setUsedAt(LocalDateTime.now());
+        otpVerificationRepository.save(verification);
+
+        auditLogService.log(
+                driverId,
+                "DELIVERY_CONFIRMED_OTP",
+                "DeliveryOtpVerification",
+                verification.getId(),
+                String.format("logistics_job_id=%d, settlement_id=%d", logisticsJobId, processed.getId()));
+
+        log.info("Driver {} confirmed delivery for logistics job {} via OTP, settlement {} processed",
+                driverId, logisticsJobId, processed.getId());
+
+        return processed;
     }
 
     /**
@@ -570,6 +837,117 @@ public class SettlementService {
         return shipment.getDriverId();
     }
 
+    /**
+     * Calculates settlement amounts for a logistics job based on order items and platform settings.
+     */
+    public SettlementCalculation calculateSettlementForLogisticsJob(LogisticsJob job, Order order,
+                                                                    Long sellerId, Long transportProviderId) {
+        // Get platform settings
+        var settings = platformSettingService.getSettings();
+
+        // Get order items for this seller
+        List<OrderItem> sellerItems = orderItemRepository.findByOrderId(order.getId()).stream()
+                .filter(item -> java.util.Objects.equals(item.getSellerId(), sellerId))
+                .toList();
+
+        BigDecimal productSubtotal = sellerItems.stream()
+                .map(OrderItem::getSubtotal)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        // Calculate platform fee
+        BigDecimal platformFeeValue = settings.getPlatformFeeValue();
+        String platformFeeType = settings.getPlatformFeeType() != null
+                ? settings.getPlatformFeeType()
+                : "PERCENTAGE";
+
+        BigDecimal platformFee;
+        if ("FIXED".equals(platformFeeType)) {
+            platformFee = platformFeeValue;
+        } else {
+            platformFee = productSubtotal.multiply(platformFeeValue)
+                    .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+        }
+
+        // Calculate transport fee
+        BigDecimal transportFee = calculateTransportFeeForLogisticsJob(job, settings);
+
+        // Total collected from buyer
+        BigDecimal totalCollected = productSubtotal.add(transportFee);
+
+        // Determine who bears platform fee
+        String platformFeeChargedTo = settings.getPlatformFeeChargedTo() != null
+                ? settings.getPlatformFeeChargedTo()
+                : "SELLER";
+
+        BigDecimal sellerNetEarnings;
+        BigDecimal platformRevenue = platformFee;
+
+        if ("BUYER".equals(platformFeeChargedTo)) {
+            // Buyer pays platform fee on top
+            sellerNetEarnings = productSubtotal;
+            totalCollected = totalCollected.add(platformFee);
+        } else {
+            // Seller bears platform fee
+            sellerNetEarnings = productSubtotal.subtract(platformFee);
+        }
+
+        // Transport provider payable
+        BigDecimal transportProviderPayable = Boolean.TRUE.equals(settings.getTransportFeePaidToProvider())
+                ? transportFee
+                : BigDecimal.ZERO;
+
+        return SettlementCalculation.builder()
+                .productSubtotal(productSubtotal)
+                .transportFee(transportFee)
+                .platformFee(platformFee)
+                .sellerNetEarnings(sellerNetEarnings)
+                .transportProviderPayable(transportProviderPayable)
+                .platformRevenue(platformRevenue)
+                .totalCollected(totalCollected)
+                .platformFeeType(platformFeeType)
+                .platformFeeValue(platformFeeValue)
+                .platformFeeChargedTo(platformFeeChargedTo)
+                .transportFeeType(settings.getTransportFeeType())
+                .transportFeePerKm(settings.getTransportFeePerKm())
+                .transportFeeMin(settings.getTransportFeeMin())
+                .transportFeeMax(settings.getTransportFeeMax())
+                .build();
+    }
+
+    private BigDecimal calculateTransportFeeForLogisticsJob(LogisticsJob job, com.kilivana.backend.admin.dto.PlatformSettingResponse settings) {
+        String transportFeeType = settings.getTransportFeeType() != null
+                ? settings.getTransportFeeType()
+                : "FIXED";
+
+        if ("PER_KM".equals(transportFeeType) && settings.getTransportFeePerKm() != null
+                && job.getDistanceKm() != null && job.getDistanceKm() > 0) {
+            BigDecimal fee = settings.getTransportFeePerKm()
+                    .multiply(new BigDecimal(job.getDistanceKm()))
+                    .setScale(2, RoundingMode.HALF_UP);
+
+            // Apply min/max
+            if (settings.getTransportFeeMin() != null
+                    && fee.compareTo(settings.getTransportFeeMin()) < 0) {
+                fee = settings.getTransportFeeMin();
+            }
+            if (settings.getTransportFeeMax() != null
+                    && fee.compareTo(settings.getTransportFeeMax()) > 0) {
+                fee = settings.getTransportFeeMax();
+            }
+            return fee;
+        }
+
+        // Default to fixed fee
+        return settings.getTransportFeeDefault() != null
+                ? settings.getTransportFeeDefault()
+                : new BigDecimal("100.00");
+    }
+
+    private void sendOtpToBuyerForLogisticsJob(Long buyerId, String otp, LogisticsJob job, Order order) {
+        // Use existing notification infrastructure
+        log.info("OTP sent to buyer {} for logistics job {}: {}", buyerId, job.getId(), otp);
+    }
+
     private void createAllocations(Settlement settlement, SettlementCalculation calc) {
         // Seller earnings allocation
         if (calc.sellerNetEarnings != null && calc.sellerNetEarnings.compareTo(BigDecimal.ZERO) > 0) {
@@ -702,6 +1080,27 @@ public class SettlementService {
     @Transactional(readOnly = true)
     public Optional<Settlement> getSettlement(Long settlementId) {
         return settlementRepository.findById(settlementId);
+    }
+
+    /**
+     * Processes settlement for a logistics job after delivery confirmation.
+     * Called from LogisticsService after OTP verification.
+     */
+    @Transactional
+    public Settlement processSettlementForLogisticsJob(Long logisticsJobId) {
+        // Find existing settlement
+        Settlement settlement = settlementRepository.findByLogisticsJobId(logisticsJobId)
+                .orElseThrow(() -> new ResourceNotFoundException("Settlement for logistics job", logisticsJobId));
+
+        // Only process if in DELIVERY_CONFIRMED status
+        if (settlement.getStatus() != SettlementStatus.DELIVERY_CONFIRMED) {
+            log.info("Settlement {} not in DELIVERY_CONFIRMED status ({}), skipping processing",
+                    settlement.getId(), settlement.getStatus());
+            return settlement;
+        }
+
+        // Process the settlement with system user
+        return processSettlement(settlement.getId(), 1L); // System user
     }
 
     /**

@@ -78,7 +78,7 @@ class DeliveryOtpFlowTest {
                 proofOfDeliveryRepository, deliveryOtpNotifier, encoder,
                 orderRepository, orderEventRepository, userRepository, null, null,
                 orderItemRepository, driverProfileRepository, deliveryEventRepository, deliveryTripRepository,
-                fulfilmentRepository, fulfilmentWalletService);
+                fulfilmentRepository, fulfilmentWalletService, null);
         when(orderRepository.findById(any())).thenReturn(Optional.of(Order.builder()
                 .id(1L).subtotal(new BigDecimal("100.00")).total(new BigDecimal("100.00")).build()));
         when(logisticsJobRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
