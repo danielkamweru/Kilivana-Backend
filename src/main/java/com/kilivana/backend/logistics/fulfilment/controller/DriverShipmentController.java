@@ -11,15 +11,18 @@ import com.kilivana.backend.finance.service.SettlementService;
 import com.kilivana.backend.logistics.fulfilment.dto.*;
 import com.kilivana.backend.logistics.fulfilment.entity.Shipment;
 import com.kilivana.backend.logistics.fulfilment.entity.ShipmentStop;
+import com.kilivana.backend.logistics.fulfilment.enums.FulfilmentStatus;
 import com.kilivana.backend.logistics.fulfilment.enums.ShipmentStatus;
 import com.kilivana.backend.logistics.fulfilment.enums.StopStatus;
 import com.kilivana.backend.logistics.fulfilment.enums.StopType;
 import com.kilivana.backend.logistics.fulfilment.repository.ShipmentRepository;
 import com.kilivana.backend.logistics.fulfilment.repository.ShipmentStopRepository;
+import com.kilivana.backend.logistics.fulfilment.service.SellerFulfilmentService;
 import com.kilivana.backend.ecommerce.service.OrderService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -35,6 +38,7 @@ import java.util.stream.Collectors;
  * and file proof of delivery.
  */
 @Tag(name = "Driver Shipments", description = "Driver shipment tasks: accept, stop arrival/completion, OTP request/verify, proof of delivery")
+@Slf4j
 @RestController
 @RequestMapping("/api/v1/driver/shipments")
 @RequiredArgsConstructor
@@ -44,6 +48,7 @@ public class DriverShipmentController {
     private final ShipmentStopRepository shipmentStopRepository;
     private final OrderService orderService;
     private final SettlementService settlementService;
+    private final SellerFulfilmentService fulfilmentService;
 
     @Operation(summary = "List my shipments", description = "Returns all shipments assigned to the authenticated driver.")
     @GetMapping
@@ -157,6 +162,25 @@ public class DriverShipmentController {
         if (request.getLongitude() != null) stop.setLongitude(request.getLongitude());
         if (request.getNote() != null) stop.setInstructions(request.getNote());
         ShipmentStop saved = shipmentStopRepository.save(stop);
+
+        // If this was a PICKUP stop, mark the corresponding fulfilment as COLLECTED
+        if (saved.getStopType() == StopType.PICKUP && saved.getPartyId() != null) {
+            try {
+                fulfilmentService.updateStatus(
+                        fulfilmentService.getFulfilmentsForOrder(shipment.getOrderId()).stream()
+                                .filter(f -> f.getSellerId().equals(saved.getPartyId()))
+                                .findFirst()
+                                .map(SellerFulfilment::getId)
+                                .orElseThrow(() -> new ResourceNotFoundException("No fulfilment found for seller " + saved.getPartyId() + " in order " + shipment.getOrderId())),
+                        com.kilivana.backend.logistics.fulfilment.enums.FulfilmentStatus.COLLECTED,
+                        actorId
+                );
+                log.info("Fulfilment marked as COLLECTED for seller {} on pickup completion", saved.getPartyId());
+            } catch (Exception e) {
+                log.warn("Failed to update fulfilment status to COLLECTED for seller {}: {}", saved.getPartyId(), e.getMessage());
+                // Don't fail the stop completion - fulfilment can be updated manually
+            }
+        }
 
         // If all stops completed, complete the shipment (records sales and updates order status)
         List<ShipmentStop> allStops = shipmentStopRepository.findByShipmentIdOrderByStopSequenceAsc(shipmentId);
