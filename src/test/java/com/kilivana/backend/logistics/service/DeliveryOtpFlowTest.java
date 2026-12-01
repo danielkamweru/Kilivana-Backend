@@ -65,6 +65,7 @@ class DeliveryOtpFlowTest {
     @Mock private DeliveryTripRepository deliveryTripRepository;
     @Mock private SellerFulfilmentRepository fulfilmentRepository;
     @Mock private FulfilmentWalletService fulfilmentWalletService;
+    @Mock private TrackingStopService trackingStopService;
 
     private PasswordEncoder encoder;
     private LogisticsService service;
@@ -76,7 +77,7 @@ class DeliveryOtpFlowTest {
         encoder = new BCryptPasswordEncoder();
         service = new LogisticsService(logisticsJobRepository, trackingEventRepository,
                 proofOfDeliveryRepository, deliveryOtpNotifier, encoder,
-                orderRepository, orderEventRepository, userRepository, null, null,
+                orderRepository, orderEventRepository, userRepository, trackingStopService, null,
                 orderItemRepository, driverProfileRepository, deliveryEventRepository, deliveryTripRepository,
                 fulfilmentRepository, fulfilmentWalletService, null);
         when(orderRepository.findById(any())).thenReturn(Optional.of(Order.builder()
@@ -173,5 +174,28 @@ class DeliveryOtpFlowTest {
                         com.kilivana.backend.logistics.entity.ProofOfDelivery.builder()
                                 .logisticsJobId(1L).recipientName("R").build(), null))
                 .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void successfulDeliveryMarksFulfilmentCollectedAndReleasesSellerEarnings() {
+        liveJob(DeliveryStatus.IN_TRANSIT);
+        com.kilivana.backend.logistics.fulfilment.entity.SellerFulfilment fulfilment =
+                com.kilivana.backend.logistics.fulfilment.entity.SellerFulfilment.builder()
+                        .id(99L).orderId(1L).sellerId(7L)
+                        .sellerSubtotal(new BigDecimal("100.00"))
+                        .status(com.kilivana.backend.logistics.fulfilment.enums.FulfilmentStatus.READY_FOR_PICKUP)
+                        .build();
+        when(fulfilmentRepository.findByOrderId(1L)).thenReturn(List.of(fulfilment));
+        when(proofOfDeliveryRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(fulfilmentWalletService.onFulfilmentDelivered(any(), any()))
+                .thenReturn(FulfilmentWalletService.SettlementResult.released(new BigDecimal("90.00")));
+
+        service.createProofOfDelivery(com.kilivana.backend.logistics.entity.ProofOfDelivery.builder()
+                .logisticsJobId(1L).recipientName("R").build(), OTP);
+
+        assertThat(fulfilment.getStatus())
+                .isEqualTo(com.kilivana.backend.logistics.fulfilment.enums.FulfilmentStatus.COLLECTED);
+        assertThat(fulfilment.getCollectedAt()).isNotNull();
+        org.mockito.Mockito.verify(fulfilmentWalletService).onFulfilmentDelivered(any(), any());
     }
 }

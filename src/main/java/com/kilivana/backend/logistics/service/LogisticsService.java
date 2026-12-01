@@ -36,6 +36,7 @@ import com.kilivana.backend.logistics.repository.DeliveryTripRepository;
 import com.kilivana.backend.logistics.repository.ProofOfDeliveryRepository;
 import com.kilivana.backend.logistics.repository.TrackingEventRepository;
 import com.kilivana.backend.logistics.fulfilment.entity.SellerFulfilment;
+import com.kilivana.backend.logistics.fulfilment.enums.FulfilmentStatus;
 import com.kilivana.backend.logistics.fulfilment.repository.SellerFulfilmentRepository;
 import com.kilivana.backend.logistics.service.TrackingStopService;
 import com.kilivana.backend.logistics.enums.DeliveryTripStatus;
@@ -852,6 +853,16 @@ public class LogisticsService {
         int alreadyReleased = 0;
         BigDecimal amount = BigDecimal.ZERO;
         for (SellerFulfilment fulfilment : fulfilments) {
+            // A delivered order was necessarily collected: mark the fulfilment
+            // COLLECTED so the seller's pending earnings are released to available.
+            if (fulfilment.getStatus() != FulfilmentStatus.COLLECTED
+                    && fulfilment.getStatus() != FulfilmentStatus.CANCELLED) {
+                fulfilment.setStatus(FulfilmentStatus.COLLECTED);
+                if (fulfilment.getCollectedAt() == null) {
+                    fulfilment.setCollectedAt(LocalDateTime.now());
+                }
+                fulfilmentRepository.save(fulfilment);
+            }
             FulfilmentWalletService.SettlementResult result =
                     fulfilmentWalletService.onFulfilmentDelivered(fulfilment.getId(), actorId);
             if (result.released()) {
