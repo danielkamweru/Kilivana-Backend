@@ -45,18 +45,12 @@ import com.kilivana.backend.ecommerce.repository.PaymentRepository;
 import com.kilivana.backend.ecommerce.repository.ProductRepository;
 import com.kilivana.backend.farm.entity.Farm;
 import com.kilivana.backend.farm.repository.FarmRepository;
-import com.kilivana.backend.logistics.fulfilment.repository.ShipmentItemRepository;
-import com.kilivana.backend.logistics.fulfilment.repository.ShipmentRepository;
-import com.kilivana.backend.logistics.fulfilment.entity.Shipment;
-import com.kilivana.backend.logistics.fulfilment.entity.ShipmentItem;
-import com.kilivana.backend.logistics.fulfilment.enums.ShipmentStatus;
 import com.kilivana.backend.logistics.entity.LogisticsJob;
 import com.kilivana.backend.logistics.repository.LogisticsJobRepository;
 import com.kilivana.backend.finance.service.SettlementService;
 import com.kilivana.backend.farm.entity.Farm;
 import com.kilivana.backend.farm.repository.FarmRepository;
 import com.kilivana.backend.logistics.fulfilment.service.SellerFulfilmentService;
-import com.kilivana.backend.logistics.fulfilment.service.ShipmentService;
 import com.kilivana.backend.logistics.service.LogisticsService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -109,9 +103,6 @@ public class OrderService {
     private final DriverProfileRepository driverProfileRepository;
     private final LogisticsService logisticsService;
     private final SellerFulfilmentService sellerFulfilmentService;
-    private final ShipmentService shipmentService;
-    private final ShipmentRepository shipmentRepository;
-    private final ShipmentItemRepository shipmentItemRepository;
     private final LogisticsJobRepository logisticsJobRepository;
     private final FarmRepository farmRepository;
     private final SupplierWarehouseRepository supplierWarehouseRepository;
@@ -136,9 +127,6 @@ public class OrderService {
                         DriverProfileRepository driverProfileRepository,
                         LogisticsService logisticsService,
                         SellerFulfilmentService sellerFulfilmentService,
-                        ShipmentService shipmentService,
-                        ShipmentRepository shipmentRepository,
-                        ShipmentItemRepository shipmentItemRepository,
                         LogisticsJobRepository logisticsJobRepository,
                         FarmRepository farmRepository,
                         SupplierWarehouseRepository supplierWarehouseRepository) {
@@ -158,9 +146,6 @@ public class OrderService {
         this.driverProfileRepository = driverProfileRepository;
         this.logisticsService = logisticsService;
         this.sellerFulfilmentService = sellerFulfilmentService;
-        this.shipmentService = shipmentService;
-        this.shipmentRepository = shipmentRepository;
-        this.shipmentItemRepository = shipmentItemRepository;
         this.logisticsJobRepository = logisticsJobRepository;
         this.farmRepository = farmRepository;
         this.supplierWarehouseRepository = supplierWarehouseRepository;
@@ -493,10 +478,9 @@ public class OrderService {
         cart.setStatus(Cart.CartStatus.ABANDONED);
         cartRepository.save(cart);
 
-        // A single paid order can have one pending shipment per seller, allowing
+        // A single paid order can have one pending delivery job per seller, allowing
         // dispatch to different drivers without splitting the buyer's payment.
-        var fulfilments = sellerFulfilmentService.ensureFulfilmentsForOrder(order.getId());
-        shipmentService.createSeparateShipmentsForFulfilments(order.getId(), fulfilments);
+        sellerFulfilmentService.ensureFulfilmentsForOrder(order.getId());
 
         return order;
     }
@@ -606,18 +590,7 @@ public class OrderService {
      * to the seller.
      */
     @Transactional
-    @PreAuthorize("@resourceAuthorizati\n" + //
-                "The backend is correctly reading the buyer ID from the JWT. The 403 is caused by ResourceAuthorization.actor() returning null, which happens when:\n" + //
-                "\n" + //
-                "The user's email is not verified (u.isEmailVerified() is false)\n" + //
-                "The user's account status doesn't permit authentication (AccountAccessValidator.permitsAuthentication() returns false)\n" + //
-                "The @PreAuthorize on initiateStkPushForBuyer calls buyerPayment() which first checks actor() != null. If the account is unverified or restricted, it returns 403 before even checking order ownership.\n" + //
-                "\n" + //
-                "This is a security feature, not a bug. The user needs to verify their email and ensure their account is in an active/approved status. The backend is working correctly.\n" + //
-                "\n" + //
-                "153.6 t/s\n" + //
-                "\n" + //
-                "on.order(#orderId)")
+    @PreAuthorize("@resourceAuthorization.order(#orderId)")
     public Order confirmReceipt(Long orderId) {
         Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
@@ -997,120 +970,6 @@ public class OrderService {
             productRepository.save(product);
         }
         order.setSalesRecorded(true);
-    }
-
-    /**
-     * Records sales for a specific shipment's items. This increases soldQty and
-     * decreases reservedQty for the products in the shipment. Prevents duplicate
-     * recording by checking the shipment's salesRecorded flag.
-     *
-     * @param shipmentId the shipment that was delivered
-     */
-    @Transactional
-    public void recordSalesForShipment(Long shipmentId) {
-        Shipment shipment = shipmentRepository.findByIdForUpdate(shipmentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Shipment", shipmentId));
-
-        if (shipment.isSalesRecorded()) {
-            log.info("Sales already recorded for shipment {}", shipmentId);
-            return;
-        }
-
-        if (shipment.getStatus() != ShipmentStatus.DELIVERED) {
-            throw new BadRequestException("Can only record sales for a delivered shipment");
-        }
-
-        Order order = orderRepository.findById(shipment.getOrderId())
-                .orElseThrow(() -> new ResourceNotFoundException("Order", shipment.getOrderId()));
-
-        if (!hasSuccessfulPayment(order.getPaymentStatus())) {
-            throw new BadRequestException("Order payment not successful");
-        }
-
-        // Get shipment items with their allocated quantities
-        List<ShipmentItem> shipmentItems = shipmentItemRepository.findByShipmentId(shipmentId);
-
-        // Group by product and sum allocated quantities
-        Map<Long, Integer> productQuantities = new TreeMap<>();
-        for (ShipmentItem si : shipmentItems) {
-            OrderItem oi = orderItemRepository.findById(si.getOrderItemId())
-                    .orElseThrow(() -> new ResourceNotFoundException("OrderItem", si.getOrderItemId()));
-            // Verify the order item belongs to this order
-            if (!oi.getOrderId().equals(order.getId())) {
-                throw new BadRequestException("Shipment item references order item from different order");
-            }
-            productQuantities.merge(oi.getProductId(), si.getAllocatedQuantity(), Math::addExact);
-        }
-
-        // Update product quantities
-        for (Map.Entry<Long, Integer> entry : productQuantities.entrySet()) {
-            Product product = productRepository.findByIdForUpdate(entry.getKey())
-                    .orElseThrow(() -> new ResourceNotFoundException("Product", entry.getKey()));
-            product.setSoldQty(Math.addExact(nullToZero(product.getSoldQty()), entry.getValue()));
-            product.setReservedQty(Math.max(0, nullToZero(product.getReservedQty()) - entry.getValue()));
-            productRepository.save(product);
-        }
-
-        // Mark shipment as sales recorded
-        shipment.setSalesRecorded(true);
-        shipmentRepository.save(shipment);
-
-        log.info("Recorded sales for shipment {}: {} products", shipmentId, productQuantities.size());
-    }
-
-    /**
-     * Completes a shipment: marks it as DELIVERED, records sales for its items,
-     * and updates the order status to DELIVERED if all shipments are delivered.
-     *
-     * @param shipmentId the shipment to complete
-     * @return the updated shipment
-     */
-    @Transactional
-    public Shipment completeShipment(Long shipmentId) {
-        Shipment shipment = shipmentRepository.findByIdForUpdate(shipmentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Shipment", shipmentId));
-
-        boolean wasAlreadyDelivered = shipment.getStatus() == ShipmentStatus.DELIVERED;
-
-        // Mark shipment as delivered if not already
-        if (!wasAlreadyDelivered) {
-            shipment.setStatus(ShipmentStatus.DELIVERED);
-            shipment.setCompletedAt(LocalDateTime.now());
-            shipmentRepository.save(shipment);
-        }
-
-        // Record sales for this shipment's items (idempotent via salesRecorded flag)
-        recordSalesForShipment(shipmentId);
-
-        // Trigger financial settlement for this shipment if not already processed
-        if (settlementService != null) {
-            try {
-                settlementService.processSettlementForShipment(shipmentId);
-                log.info("Settlement processed for shipment {}", shipmentId);
-            } catch (Exception e) {
-                log.warn("Failed to process settlement for shipment {}: {}", shipmentId, e.getMessage());
-                // Don't fail the shipment completion - settlement can be retried
-            }
-        }
-
-        // Check if all shipments for this order are delivered
-        List<Shipment> orderShipments = shipmentRepository.findByOrderId(shipment.getOrderId());
-        boolean allDelivered = orderShipments.stream()
-                .allMatch(s -> s.getStatus() == ShipmentStatus.DELIVERED);
-
-        if (allDelivered) {
-            Order order = orderRepository.findByIdForUpdate(shipment.getOrderId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Order", shipment.getOrderId()));
-            if (order.getStatus() != OrderStatus.DELIVERED && order.getStatus() != OrderStatus.COMPLETED) {
-                order.setStatus(OrderStatus.DELIVERED);
-                orderRepository.save(order);
-                orderEventRepository.save(OrderEvent.builder()
-                        .orderId(order.getId()).status(OrderStatus.DELIVERED).build());
-                log.info("Order {} marked as DELIVERED (all shipments delivered)", order.getId());
-            }
-        }
-
-        return shipment;
     }
 
     private void reverseRecordedSales(Order order) {

@@ -123,11 +123,11 @@ public class AdminFinanceController {
         return ResponseEntity.ok(ApiResponse.success(FinanceDtos.SettlementResponse.fromEntity(settlement)));
     }
 
-    @GetMapping("/settlements/shipment/{shipmentId}")
+    @GetMapping("/settlements/logistics-job/{logisticsJobId}")
     @PreAuthorize("@resourceAuthorization.admin()")
-    public ResponseEntity<ApiResponse<FinanceDtos.SettlementResponse>> getSettlementByShipment(@PathVariable Long shipmentId) {
-        Settlement settlement = settlementService.getSettlementByShipmentId(shipmentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Settlement for shipment", shipmentId));
+    public ResponseEntity<ApiResponse<FinanceDtos.SettlementResponse>> getSettlementByLogisticsJob(@PathVariable Long logisticsJobId) {
+        Settlement settlement = settlementService.getSettlementByLogisticsJobId(logisticsJobId)
+                .orElseThrow(() -> new ResourceNotFoundException("Settlement for logistics job", logisticsJobId));
         return ResponseEntity.ok(ApiResponse.success(FinanceDtos.SettlementResponse.fromEntity(settlement)));
     }
 
