@@ -4,20 +4,11 @@ import com.kilivana.backend.common.dto.ApiResponse;
 import com.kilivana.backend.common.exception.BadRequestException;
 import com.kilivana.backend.common.exception.ForbiddenException;
 import com.kilivana.backend.common.exception.ResourceNotFoundException;
-import com.kilivana.backend.finance.dto.FinanceDtos;
-import com.kilivana.backend.finance.entity.DeliveryOtpVerification;
-import com.kilivana.backend.finance.entity.Settlement;
 import com.kilivana.backend.finance.service.SettlementService;
 import com.kilivana.backend.logistics.fulfilment.dto.*;
 import com.kilivana.backend.logistics.fulfilment.entity.Shipment;
-import com.kilivana.backend.logistics.fulfilment.entity.ShipmentStop;
 import com.kilivana.backend.logistics.fulfilment.enums.ShipmentStatus;
-import com.kilivana.backend.logistics.fulfilment.enums.StopStatus;
-import com.kilivana.backend.logistics.fulfilment.enums.StopType;
 import com.kilivana.backend.logistics.fulfilment.repository.ShipmentRepository;
-import com.kilivana.backend.logistics.fulfilment.repository.ShipmentStopRepository;
-import com.kilivana.backend.logistics.fulfilment.service.ShipmentService;
-import com.kilivana.backend.ecommerce.service.OrderService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -25,10 +16,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
  * Driver-facing shipment management: accept assigned shipments, mark arrival
@@ -41,10 +29,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class DriverShipmentController {
 
-    private final ShipmentService shipmentService;
     private final ShipmentRepository shipmentRepository;
     private final ShipmentStopRepository shipmentStopRepository;
-    private final OrderService orderService;
     private final SettlementService settlementService;
 
     @Operation(summary = "List my shipments", description = "Returns all shipments assigned to the authenticated driver.")
@@ -168,53 +154,6 @@ public class DriverShipmentController {
         }
 
         return ResponseEntity.ok(ApiResponse.success(toStopResponse(saved)));
-    }
-
-    @Operation(summary = "Update shipment status", description = "Updates a shipment's status (driver action).")
-    @PutMapping("/{id}/status")
-    @PreAuthorize("@resourceAuthorization.driver(#driverId)")
-    public ResponseEntity<ApiResponse<ShipmentResponse>> updateStatus(
-            @PathVariable Long id,
-            @RequestParam Long driverId,
-            @RequestBody ShipmentStatusUpdateRequest request) {
-        Long actorId = com.kilivana.backend.security.CurrentUser.id();
-        Shipment shipment = shipmentRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Shipment", id));
-        if (!shipment.getDriverId().equals(actorId)) {
-            throw new ForbiddenException("Driver not assigned to this shipment");
-        }
-        if (request.getStatus() != null) {
-            // If setting to DELIVERED, use completeShipment to record sales and update order status
-            if (request.getStatus() == ShipmentStatus.DELIVERED) {
-                Shipment completed = orderService.completeShipment(id);
-                return ResponseEntity.ok(ApiResponse.success(toResponse(completed)));
-            }
-            shipment.setStatus(request.getStatus());
-        }
-        Shipment saved = shipmentRepository.save(shipment);
-        return ResponseEntity.ok(ApiResponse.success(toResponse(saved)));
-    }
-
-    @Operation(summary = "File proof of delivery", description = "Files proof of delivery for a shipment (requires verified OTP).")
-    @PostMapping("/{id}/proof-of-delivery")
-    @PreAuthorize("@resourceAuthorization.driver(#driverId)")
-    public ResponseEntity<ApiResponse<ShipmentResponse>> proofOfDelivery(
-            @PathVariable Long id,
-            @RequestParam Long driverId,
-            @RequestBody ProofOfDeliveryRequest request) {
-        Long actorId = com.kilivana.backend.security.CurrentUser.id();
-        Shipment shipment = shipmentRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Shipment", id));
-        if (!shipment.getDriverId().equals(actorId)) {
-            throw new ForbiddenException("Driver not assigned to this shipment");
-        }
-        if (shipment.getStatus() != ShipmentStatus.IN_TRANSIT
-                && shipment.getStatus() != ShipmentStatus.DRIVER_ACCEPTED) {
-            throw new BadRequestException("Proof of delivery can only be filed for an active shipment");
-        }
-        // OTP verification would be validated here
-        Shipment completed = orderService.completeShipment(id);
-        return ResponseEntity.ok(ApiResponse.success(toResponse(completed)));
     }
 
     // ==================== DELIVERY OTP ENDPOINTS ====================
