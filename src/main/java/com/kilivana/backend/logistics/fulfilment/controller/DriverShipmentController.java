@@ -4,11 +4,19 @@ import com.kilivana.backend.common.dto.ApiResponse;
 import com.kilivana.backend.common.exception.BadRequestException;
 import com.kilivana.backend.common.exception.ForbiddenException;
 import com.kilivana.backend.common.exception.ResourceNotFoundException;
+import com.kilivana.backend.finance.dto.FinanceDtos;
+import com.kilivana.backend.finance.entity.DeliveryOtpVerification;
+import com.kilivana.backend.finance.entity.Settlement;
 import com.kilivana.backend.finance.service.SettlementService;
 import com.kilivana.backend.logistics.fulfilment.dto.*;
 import com.kilivana.backend.logistics.fulfilment.entity.Shipment;
+import com.kilivana.backend.logistics.fulfilment.entity.ShipmentStop;
 import com.kilivana.backend.logistics.fulfilment.enums.ShipmentStatus;
+import com.kilivana.backend.logistics.fulfilment.enums.StopStatus;
+import com.kilivana.backend.logistics.fulfilment.enums.StopType;
 import com.kilivana.backend.logistics.fulfilment.repository.ShipmentRepository;
+import com.kilivana.backend.logistics.fulfilment.repository.ShipmentStopRepository;
+import com.kilivana.backend.ecommerce.service.OrderService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -16,7 +24,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Driver-facing shipment management: accept assigned shipments, mark arrival
@@ -31,6 +42,7 @@ public class DriverShipmentController {
 
     private final ShipmentRepository shipmentRepository;
     private final ShipmentStopRepository shipmentStopRepository;
+    private final OrderService orderService;
     private final SettlementService settlementService;
 
     @Operation(summary = "List my shipments", description = "Returns all shipments assigned to the authenticated driver.")
