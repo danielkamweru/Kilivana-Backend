@@ -32,6 +32,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -675,10 +676,16 @@ public class SettlementService {
     }
 
     /**
-     * Processes settlement for a logistics job after delivery confirmation.
-     * Called from LogisticsService after OTP verification.
+     * Processes a logistics-job settlement after proof of delivery is recorded.
+     *
+     * <p>This must not participate in the proof-of-delivery transaction.  A missing
+     * settlement is recoverable (older or partially migrated payments may not have
+     * created one), and LogisticsService deliberately catches that failure so the
+     * delivery can still be recorded.  If the two operations share a transaction,
+     * Spring marks it rollback-only before the exception reaches that catch block,
+     * resulting in an {@code UnexpectedRollbackException} at commit time.</p>
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Settlement processSettlementForLogisticsJob(Long logisticsJobId) {
         // Find existing settlement
         Settlement settlement = settlementRepository.findByLogisticsJobId(logisticsJobId)
