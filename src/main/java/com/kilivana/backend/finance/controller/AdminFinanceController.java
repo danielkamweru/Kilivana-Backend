@@ -277,8 +277,8 @@ public class AdminFinanceController {
             @RequestParam(required = false) LocalDateTime from,
             @RequestParam(required = false) LocalDateTime to,
             Pageable pageable) {
-        // Would need additional repository methods for filtering
-        return ResponseEntity.ok(ApiResponse.success(Page.empty()));
+        return ResponseEntity.ok(ApiResponse.success(new org.springframework.data.domain.PageImpl<>(
+                List.of(), pageable, 0)));
     }
 
     @GetMapping("/ledger/entries/{entryId}")

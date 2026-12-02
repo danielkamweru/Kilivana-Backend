@@ -1,15 +1,25 @@
 package com.kilivana.backend.service;
 
+import com.kilivana.backend.common.enums.DeliveryStatus;
 import com.kilivana.backend.common.enums.PaymentStatus;
 import com.kilivana.backend.config.DarajaProperties;
 import com.kilivana.backend.ecommerce.entity.Payment;
 import com.kilivana.backend.ecommerce.repository.PaymentRepository;
+import com.kilivana.backend.finance.service.FulfilmentWalletService;
 import com.kilivana.backend.finance.service.PaymentAllocationService;
+import com.kilivana.backend.finance.service.SellerWalletService;
+import com.kilivana.backend.logistics.entity.LogisticsJob;
+import com.kilivana.backend.logistics.fulfilment.entity.SellerFulfilment;
+import com.kilivana.backend.logistics.fulfilment.enums.FulfilmentStatus;
+import com.kilivana.backend.logistics.fulfilment.repository.SellerFulfilmentRepository;
+import com.kilivana.backend.logistics.repository.LogisticsJobRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +53,10 @@ public class PaymentReconciliationService {
     private final DarajaCallbackService callbackService;
     private final DarajaProperties darajaProperties;
     private final PaymentAllocationService paymentAllocationService;
+    private final LogisticsJobRepository logisticsJobRepository;
+    private final SellerFulfilmentRepository fulfilmentRepository;
+    private final FulfilmentWalletService fulfilmentWalletService;
+    private final SellerWalletService sellerWalletService;
 
     /**
      * Reconciles all PENDING payments that are older than the minimum age and
@@ -131,6 +145,63 @@ public class PaymentReconciliationService {
                 log.error("Recovery allocation failed for payment {}: {}", paymentId, e.getMessage(), e);
                 // Continue with other payments
             }
+        }
+    }
+
+    /**
+     * Reconciles wallet credits for completed deliveries where the seller's earnings
+     * were not released to available balance. Runs every 15 minutes.
+     *
+     * <p>This handles edge cases where:
+     * <ul>
+     *   <li>The delivery was completed but the transaction was rolled back before wallet release</li>
+     *   <li>The fulfilment was marked collected but the wallet release failed silently</li>
+     *   <li>Legacy orders completed before the wallet release logic was added</li>
+     * </ul>
+     */
+    @Scheduled(fixedDelay = 900_000, initialDelay = 300_000) // Every 15 min, start after 5 min
+    @Transactional
+    public void reconcileDeliveryWalletCredits() {
+        // Find all logistics jobs that are DELIVERED but whose fulfilments have pending credits
+        List<LogisticsJob> deliveredJobs = logisticsJobRepository.findByStatus(DeliveryStatus.DELIVERED);
+        if (deliveredJobs.isEmpty()) {
+            return;
+        }
+
+        int fixedCount = 0;
+        for (LogisticsJob job : deliveredJobs) {
+            try {
+                List<SellerFulfilment> fulfilments;
+                if (job.getSellerId() != null) {
+                    fulfilments = fulfilmentRepository.findByOrderIdAndSellerId(job.getOrderId(), job.getSellerId())
+                            .map(List::of)
+                            .orElseGet(() -> fulfilmentRepository.findByOrderId(job.getOrderId()));
+                } else {
+                    fulfilments = fulfilmentRepository.findByOrderId(job.getOrderId());
+                }
+
+                for (SellerFulfilment fulfilment : fulfilments) {
+                    // Only process COLLECTED fulfilments that have pending credits but no release
+                    if (fulfilment.getStatus() == FulfilmentStatus.COLLECTED) {
+                        boolean hasRelease = sellerWalletService.hasReleaseTransaction(fulfilment.getId());
+                        if (!hasRelease) {
+                            BigDecimal pending = sellerWalletService.getPendingAmountForFulfilment(fulfilment.getId());
+                            if (pending != null && pending.compareTo(BigDecimal.ZERO) > 0) {
+                                fulfilmentWalletService.onFulfilmentDelivered(fulfilment.getId(), 1L); // system user
+                                fixedCount++;
+                                log.info("Reconciliation: released wallet credit for fulfilment {} (job {})",
+                                        fulfilment.getId(), job.getId());
+                            }
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log.error("Reconciliation failed for job {}: {}", job.getId(), e.getMessage(), e);
+            }
+        }
+
+        if (fixedCount > 0) {
+            log.info("Reconciliation: fixed {} missing wallet credit(s) for delivered jobs", fixedCount);
         }
     }
 }
