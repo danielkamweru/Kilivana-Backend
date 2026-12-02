@@ -844,9 +844,18 @@ public class LogisticsService {
         if (job.getSellerId() != null) {
             fulfilments = fulfilmentRepository.findByOrderIdAndSellerId(job.getOrderId(), job.getSellerId())
                     .map(List::of)
-                    .orElse(List.of());
+                    .orElseGet(() -> {
+                        log.warn("No fulfilment found for order {} seller {} (job {}), falling back to all fulfilments",
+                                job.getOrderId(), job.getSellerId(), job.getId());
+                        return fulfilmentRepository.findByOrderId(job.getOrderId());
+                    });
         } else {
             fulfilments = fulfilmentRepository.findByOrderId(job.getOrderId());
+        }
+
+        if (fulfilments.isEmpty()) {
+            log.warn("No seller fulfilments found for order {} (job {}); seller wallet will not be credited",
+                    job.getOrderId(), job.getId());
         }
 
         int released = 0;
