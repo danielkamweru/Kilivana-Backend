@@ -556,7 +556,9 @@ public class SettlementService {
         // Seller earnings allocation
         if (calc.sellerNetEarnings != null && calc.sellerNetEarnings.compareTo(BigDecimal.ZERO) > 0) {
             SettlementAllocation alloc = SettlementAllocation.builder()
-                    .settlementId(settlement.getId())
+                    // settlementId is a read-only mirror of this association;
+                    // the relationship supplies the required FK on insert.
+                    .settlement(settlement)
                     .allocationType(SettlementAllocationType.SELLER_EARNINGS)
                     .amount(calc.sellerNetEarnings)
                     .recipientUserId(settlement.getSellerId())
@@ -568,7 +570,7 @@ public class SettlementService {
         // Transport fee allocation
         if (calc.transportProviderPayable != null && calc.transportProviderPayable.compareTo(BigDecimal.ZERO) > 0) {
             SettlementAllocation alloc = SettlementAllocation.builder()
-                    .settlementId(settlement.getId())
+                    .settlement(settlement)
                     .allocationType(SettlementAllocationType.TRANSPORT_FEE)
                     .amount(calc.transportProviderPayable)
                     .recipientUserId(settlement.getTransportProviderId())
@@ -580,7 +582,7 @@ public class SettlementService {
         // Platform commission allocation
         if (calc.platformFee != null && calc.platformFee.compareTo(BigDecimal.ZERO) > 0) {
             SettlementAllocation alloc = SettlementAllocation.builder()
-                    .settlementId(settlement.getId())
+                    .settlement(settlement)
                     .allocationType(SettlementAllocationType.PLATFORM_COMMISSION)
                     .amount(calc.platformFee)
                     .description("Platform commission for settlement " + settlement.getSettlementReference())
@@ -591,7 +593,7 @@ public class SettlementService {
         // Platform revenue allocation
         if (calc.platformRevenue != null && calc.platformRevenue.compareTo(BigDecimal.ZERO) > 0) {
             SettlementAllocation alloc = SettlementAllocation.builder()
-                    .settlementId(settlement.getId())
+                    .settlement(settlement)
                     .allocationType(SettlementAllocationType.PLATFORM_REVENUE)
                     .amount(calc.platformRevenue)
                     .description("Platform revenue for settlement " + settlement.getSettlementReference())
