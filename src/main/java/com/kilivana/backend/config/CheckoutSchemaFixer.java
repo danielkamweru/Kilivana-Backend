@@ -28,6 +28,14 @@ public class CheckoutSchemaFixer {
 
     @PostConstruct
     public void fix() {
+        // Settlements and delivery OTPs are now keyed by logistics job.  Keep
+        // the old shipment reference optional for records created through the
+        // job-based delivery flow.
+        executeSafely("ALTER TABLE public.settlements ALTER COLUMN shipment_id DROP NOT NULL",
+                "Ensured settlements.shipment_id allows NULL for logistics-job settlements");
+        executeSafely("ALTER TABLE public.delivery_otp_verifications ALTER COLUMN shipment_id DROP NOT NULL",
+                "Ensured delivery_otp_verifications.shipment_id allows NULL for logistics-job OTPs");
+
         // Allow a pre-order payment to exist without an order yet.
         executeSafely("ALTER TABLE public.payments ALTER COLUMN order_id DROP NOT NULL",
                 "Ensured payments.order_id allows NULL");

@@ -73,7 +73,15 @@ public class PaymentAllocationService {
             boolean alreadyAllocated = fulfilments.stream()
                     .allMatch(f -> walletService.hasSaleCredit(f.getId()));
             if (alreadyAllocated) {
-                log.info("Payment {} already allocated to sellers", paymentId);
+                // A prior run may have credited the wallets before failing to
+                // persist its settlement.  Recreate that missing part of the
+                // workflow instead of treating the payment as fully complete.
+                Order existingOrder = orderRepository.findById(payment.getOrderId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Order", payment.getOrderId()));
+                ensurePendingSettlements(existingOrder, payment, fulfilments.stream()
+                        .map(SellerFulfilment::getSellerId)
+                        .collect(Collectors.toSet()));
+                log.info("Payment {} already credited; ensured pending settlements", paymentId);
                 return;
             }
         }
@@ -173,30 +181,14 @@ public class PaymentAllocationService {
                     description
             );
 
-            // Create or update settlement record for this fulfilment's logistics job
-            // Find the logistics job associated with this seller's order
-            LogisticsJob logisticsJob = logisticsJobRepository.findByOrderIdAndSellerId(order.getId(), sellerId).stream()
-                    .filter(j -> j.getDriverId() != null) // Has assigned driver
-                    .findFirst()
-                    .orElse(null);
-
-            if (logisticsJob != null) {
-                try {
-                    settlementService.createPendingSettlementForLogisticsJob(
-                            logisticsJob.getId(),
-                            payment.getId(),
-                            order.getBuyerId()
-                    );
-                    log.info("Created pending settlement for logistics job {} order {}", logisticsJob.getId(), order.getId());
-                } catch (Exception e) {
-                    log.warn("Failed to create settlement for logistics job {}: {}", logisticsJob.getId(), e.getMessage());
-                    // Don't fail allocation - settlement can be created later
-                }
-            }
-
             log.info("Allocated payment {} to seller {}: gross={}, commission={}, net={}",
                     paymentId, sellerId, sellerGrossTotal, commissionAmount, netEarnings);
         }
+
+        // Keep the wallet credit and its delivery settlement in one transaction.
+        // Silently swallowing a settlement insert failure leaves money pending
+        // with no record that can release it at delivery.
+        ensurePendingSettlements(order, payment, itemsBySeller.keySet());
 
         if (deliveryFee != null && deliveryFee.compareTo(BigDecimal.ZERO) > 0) {
             ledgerService.postSimpleJournalEntry(
@@ -223,6 +215,23 @@ public class PaymentAllocationService {
         if (totalAllocated.subtract(payment.getAmount()).abs().compareTo(new BigDecimal("0.02")) > 0) {
             log.warn("Payment allocation mismatch: payment={}, allocated={}, diff={}",
                     payment.getAmount(), totalAllocated, payment.getAmount().subtract(totalAllocated));
+        }
+    }
+
+    private void ensurePendingSettlements(Order order, Payment payment, java.util.Set<Long> sellerIds) {
+        for (Long sellerId : sellerIds) {
+            LogisticsJob logisticsJob = logisticsJobRepository.findByOrderIdAndSellerId(order.getId(), sellerId).stream()
+                    .filter(job -> job.getDriverId() != null)
+                    .findFirst()
+                    .orElse(null);
+            if (logisticsJob == null) {
+                continue;
+            }
+
+            settlementService.createPendingSettlementForLogisticsJob(
+                    logisticsJob.getId(), payment.getId(), order.getBuyerId());
+            log.info("Ensured pending settlement for logistics job {} order {}",
+                    logisticsJob.getId(), order.getId());
         }
     }
 
