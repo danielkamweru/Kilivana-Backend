@@ -114,6 +114,11 @@ public class Settlement {
     @Builder.Default
     private BigDecimal totalCollected = BigDecimal.ZERO;
 
+    /** Inspection fee (quality check fee). */
+    @Column(name = "inspection_fee", nullable = false, precision = 18, scale = 2)
+    @Builder.Default
+    private BigDecimal inspectionFee = BigDecimal.ZERO;
+
     // ==================== FEE CALCULATION DETAILS ====================
 
     /** Platform fee calculation type: PERCENTAGE or FIXED. */
