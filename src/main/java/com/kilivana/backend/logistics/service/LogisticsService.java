@@ -244,7 +244,13 @@ public class LogisticsService {
     @PreAuthorize("@resourceAuthorization.jobWrite(#jobId)")
     public LogisticsJob verifyDeliveryOtp(Long jobId, String otp) {
         LogisticsJob job = getJobById(jobId);
+        boolean wasVerified = Boolean.TRUE.equals(job.getDeliveryOtpVerified());
         verifyDeliveryOtp(job, otp);
+        
+        // If OTP was just verified (not already verified), trigger wallet release
+        if (!wasVerified && Boolean.TRUE.equals(job.getDeliveryOtpVerified())) {
+            settleDeliveredJob(job, currentActorId());
+        }
         return job;
     }
 

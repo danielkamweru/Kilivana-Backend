@@ -307,4 +307,27 @@ public class PaymentAllocationService {
                 || status == PaymentStatus.HELD
                 || status == PaymentStatus.SETTLED;
     }
+
+    /**
+     * Allocates payment for an order directly. Useful when payment was confirmed
+     * but allocation failed or was skipped.
+     * @param orderId the order to allocate
+     * @return true if allocation was performed or already complete
+     */
+    @Transactional
+    public boolean allocateForOrder(Long orderId) {
+        // Find a successful payment for this order
+        List<Payment> payments = paymentRepository.findByOrderId(orderId);
+        Payment successfulPayment = payments.stream()
+                .filter(p -> isSuccessfulForAllocation(p.getStatus()))
+                .findFirst()
+                .orElse(null);
+
+        if (successfulPayment == null) {
+            log.warn("No successful payment found for order {}", orderId);
+            return false;
+        }
+
+        return retryAllocation(successfulPayment.getId());
+    }
 }

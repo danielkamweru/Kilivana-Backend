@@ -68,4 +68,17 @@ public class ProofOfDelivery {
 
     @Transient
     private String settlementResult;
+
+    // Explicit setters for @Transient fields (Lombok @Data may not generate reliably)
+    public void setDeliveryStatus(String deliveryStatus) {
+        this.deliveryStatus = deliveryStatus;
+    }
+
+    public void setSettlementTriggered(Boolean settlementTriggered) {
+        this.settlementTriggered = settlementTriggered;
+    }
+
+    public void setSettlementResult(String settlementResult) {
+        this.settlementResult = settlementResult;
+    }
 }
