@@ -44,7 +44,7 @@ public class Settlement {
     private UUID uuid;
 
     /** The shipment this settlement belongs to (legacy). */
-    @Column(name = "shipment_id", unique = true)
+    @Column(name = "shipment_id", unique = true, nullable = true)
     private Long shipmentId;
 
     /** The logistics job this settlement belongs to (preferred). */
