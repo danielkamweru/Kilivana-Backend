@@ -39,8 +39,11 @@ public class DeliveryOtpVerification {
     @Column(nullable = false, updatable = false, unique = true)
     private UUID uuid;
 
-    /** The shipment this OTP is for. */
-    @Column(name = "shipment_id", nullable = false)
+    /**
+     * Legacy shipment reference.  Logistics jobs are now the delivery unit, so
+     * job-based OTP records do not have a shipment.
+     */
+    @Column(name = "shipment_id")
     private Long shipmentId;
 
     /** The parent order. */
