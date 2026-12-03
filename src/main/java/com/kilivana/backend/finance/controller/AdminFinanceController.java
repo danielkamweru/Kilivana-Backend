@@ -206,15 +206,6 @@ public class AdminFinanceController {
         return ResponseEntity.ok(ApiResponse.success(payout));
     }
 
-    @PostMapping("/payouts/{payoutId}/initiate")
-    @PreAuthorize("@resourceAuthorization.admin()")
-    public ResponseEntity<ApiResponse<FinanceDtos.SellerPayoutResponse>> initiatePayout(@PathVariable Long payoutId) {
-        Long adminId = getCurrentUserId();
-        FinanceDtos.SellerPayoutResponse payout = FinanceDtos.SellerPayoutResponse.fromEntity(
-                payoutService.initiatePayout(payoutId, adminId));
-        return ResponseEntity.ok(ApiResponse.success(payout));
-    }
-
     // ==================== REFUNDS ====================
 
     @GetMapping("/refunds")
