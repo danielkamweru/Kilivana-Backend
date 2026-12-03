@@ -16,7 +16,8 @@ import java.util.UUID;
 
 /**
  * A seller's withdrawal/payout request.
- * Goes through admin approval then M-Pesa B2C processing.
+ * In demo mode, approval completes the simulated payout.  A future live
+ * configuration can use the retained B2C processing and callback flow.
  */
 @Entity
 @Table(name = "seller_payouts",

@@ -25,7 +25,8 @@ import java.util.UUID;
 
 /**
  * Service for managing seller/transport provider withdrawal/payout requests.
- * Handles the full lifecycle: request -> admin approval -> B2C processing -> completion.
+ * Demo lifecycle: request -> admin approval/completion.  Payment callbacks remain
+ * available for buyer payments and for a future live B2C rollout.
  */
 @Slf4j
 @Service
@@ -144,16 +145,34 @@ public class SellerPayoutService {
         }
 
         if (request.isApprove()) {
-            payout.setStatus(PayoutStatus.APPROVED);
             payout.setApprovedBy(adminId);
             payout.setApprovedAt(LocalDateTime.now());
+            // This deployment is a demo: an approval represents a completed
+            // simulated M-Pesa payout.  Do not invoke B2C or wait for its
+            // callback; settle the wallet reservation immediately instead.
+            String demoReference = "DEMO-APPROVAL-" + payout.getReference();
+            payout.setProviderReference(demoReference);
+            payout.setProviderResultCode(0);
+            payout.setProviderResultDesc("Demo payout completed by admin approval; no M-Pesa transfer was sent");
+            payout.setMpesaReceiptNumber(demoReference);
+            payout.setStatus(PayoutStatus.PAID);
+            payout.setPaidAt(LocalDateTime.now());
+
+            walletService.confirmWithdrawal(
+                    payout.getSellerId(),
+                    payout.getAmount(),
+                    payoutId,
+                    demoReference,
+                    adminId
+            );
 
             auditLogService.log(
                     adminId,
-                    "PAYOUT_APPROVED",
+                    "PAYOUT_APPROVED_AND_COMPLETED_DEMO",
                     "SellerPayout",
                     payoutId,
-                    String.format("seller_id=%d, amount=%s", payout.getSellerId(), payout.getAmount())
+                    String.format("seller_id=%d, amount=%s, provider_ref=%s",
+                            payout.getSellerId(), payout.getAmount(), demoReference)
             );
         } else {
             if (request.getRejectionReason() == null || request.getRejectionReason().isBlank()) {
@@ -185,7 +204,8 @@ public class SellerPayoutService {
         }
 
         SellerPayout saved = payoutRepository.save(payout);
-        log.info("Payout {} {} by admin {}", payoutId, request.isApprove() ? "approved" : "rejected", adminId);
+        log.info("Payout {} {} by admin {}", payoutId,
+                request.isApprove() ? "approved and completed in demo mode" : "rejected", adminId);
         return saved;
     }
 
